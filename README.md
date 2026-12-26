@@ -8,7 +8,7 @@ Use Codex on a Mac connected to the radar's home network. Replace the address be
 
 > Clone the repo and download the precompiled .ota.bin from the latest GitHub Release. Skip the optional source build. Help me install it from https://github.com/SammyTeee/geekmagic-radar-360 on my GeekMagic RD03 at http://192.168.x.x/. Read the instructions, verify the download checksum and device identity, and use the local firmware update page. Check with me before flashing. Guide me through Wi-Fi setup and setting the location. Verify flight feed status and the 50 km range afterwards.
 
-The device owner needs to read the screen code, join the setup network and supply the Wi-Fi details. The manual steps below also work if browser control is unavailable.
+The device owner needs to join the setup network and supply the router's Wi-Fi details. The manual steps below also work if browser control is unavailable.
 
 ## Install from a Mac or Windows browser
 
@@ -16,11 +16,11 @@ The device owner needs to read the screen code, join the setup network and suppl
 
 1. Download the linked **.bin** file. Leave it in Downloads. You only need a browser.
 2. On the same Wi-Fi as the stock radar, open its local IP address. In **Local Firmware Update**, choose the downloaded file and start the update. Leave power connected through the reboot.
-3. Join **RD03 Setup** from the Wi-Fi menu using the password on the round display. Stay connected if the computer reports no internet. Open **http://192.168.4.1/** if the setup page does not appear automatically. Choose your 2.4 GHz home network and enter its password.
-4. Rejoin the home network and open the IP address on the display using **http://**. Sign in as **admin** with the current code on the screen.
+3. Join **RD03 Setup** from the Wi-Fi menu. The setup network is open. Stay connected if the computer reports no internet. Open **http://192.168.4.1/** if the setup page does not appear automatically. Choose your 2.4 GHz home network and enter its password.
+4. Rejoin the home network and open the IP address on the display using **http://**. The admin panel opens without a login.
 5. Enter **latitude,longitude** in **Location** using decimal degrees, for example `51.5074,-0.1278`. Press Return, wait a few seconds, then click **Apply location and restart**. Western longitudes use a minus sign.
 
-The web password changes at each boot. Hold the rear button for about one second and release to see the current IP and code. Hold again to close. Use the web panel to change the radius and trail. Single taps cycle through nearby aircraft and show their bearing. Double-tap to advance one radar radius preset, wrapping from 50 km to 0.5 km. “Loading photo...” appears only after a thumbnail is found and while it downloads and decodes. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result.
+Hold the rear button for about one second and release to see the current IP address. Hold again to close. Use the web panel to change the radius and trail. Single taps cycle through nearby aircraft and show their bearing. Double-tap to advance one radar radius preset, wrapping from 50 km to 0.5 km. “Loading photo...” appears only after a thumbnail is found and while it downloads and decodes. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result.
 
 **Aircraft selection radius** sets the button search to 25 or 50 km. **Radar radius** controls the local map independently. The button cycles through up to 12 of the closest aircraft. The device requests a thumbnail from [Airport-Data](https://airport-data.com/api/doc/) using the selected aircraft's Mode-S code. A photo depends on availability and JPEG compatibility. The details remain usable without a match.
 
@@ -40,7 +40,7 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m esphome compile radar-360.yaml
 ```
 
-Enter decimal coordinates for the centre of your map. West longitudes are negative. Setup downloads the map tiles and saves local settings. Keep secrets.yaml and generated firmware private. Re-running configure.py changes the centre and keeps existing passwords. Edit secrets.yaml locally to change Wi-Fi credentials.
+Enter decimal coordinates for the centre of your map. West longitudes are negative. Setup downloads the map tiles and saves local settings. Keep secrets.yaml and generated firmware private. Re-running configure.py changes the centre and keeps existing Wi-Fi credentials. Edit secrets.yaml locally to change Wi-Fi credentials.
 
 ## Install on a stock RD03
 
@@ -52,7 +52,7 @@ Enter decimal coordinates for the centre of your map. West longitudes are negati
 .esphome\build\radar21en\.pioenvs\radar21en\firmware.ota.bin
 ```
 
-Open http://radar21en.local/ or the IP address shown by your router. Log in as **admin** using web_password from secrets.yaml. Future uploads use ESPHome OTA and the saved ota_password.
+Open http://radar21en.local/ or the IP address shown by your router. Future uploads use ESPHome OTA.
 
 ```powershell
 .\.venv\Scripts\python.exe -m esphome run radar-360.yaml --device radar21en.local

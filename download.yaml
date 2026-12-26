@@ -17,17 +17,6 @@ substitutions:
 esphome:
   name: ${name}
   compile_process_limit: 2
-  on_boot:
-    priority: 700
-    then:
-      - lambda: |-
-          char pin[13];
-          snprintf(pin,sizeof pin,"%06u%06u",unsigned(esp_random()%1000000),unsigned(esp_random()%1000000));
-          id(setup_code)=pin;
-          auto ap=id(radio).get_ap();
-          ap.set_password(pin);
-          id(radio).set_ap(ap);
-          web_server_base::global_web_server_base->set_auth_password(pin);
   includes: [sweep_canvas.h, flight_feed.h, clock_face.h, tiles.h]
   libraries: ["pngle@1.1.0"]
 
@@ -71,9 +60,6 @@ web_server:
   port: 80
   version: 3
   local: true
-  auth:
-    username: admin
-    password: "replaced-at-boot"
   sorting_groups:
     - {id: layers_group, name: Map layers, sorting_weight: 10}
     - {id: sweep_group, name: Radar sweep, sorting_weight: 20}
@@ -205,7 +191,6 @@ font:
 
 globals:
   - {id: tap_count, type: int, initial_value: "0"}
-  - {id: setup_code, type: std::string}
   - {id: show_setup, type: bool, initial_value: 'false'}
   - {id: clock_face, type: bool, initial_value: 'false'}
   - {id: configured, type: bool, initial_value: 'false'}
@@ -382,9 +367,7 @@ display:
         it.fill(Color(6,16,23));
         it.print(180,74,id(small),teal,TextAlign::CENTER,joined?"Open in browser":"Join Wi-Fi");
         it.print(180,118,id(large),ink,TextAlign::CENTER,message.c_str());
-        it.print(180,167,id(small),teal,TextAlign::CENTER,joined?"User admin / Password":"Wi-Fi password");
-        it.print(180,209,id(large),ink,TextAlign::CENTER,id(setup_code).c_str());
-        it.print(180,264,id(small),ink,TextAlign::CENTER,joined?"Enter location and restart":"Open 192.168.4.1");
+        it.print(180,178,id(small),ink,TextAlign::CENTER,joined?"Enter location and restart":"Open 192.168.4.1");
         return;
       }
       static SweepCanvas canvas;

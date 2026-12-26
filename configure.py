@@ -1,4 +1,4 @@
-"""Configure a personal RD03 map and generate credentials once."""
+"""Configure a personal RD03 map and save its local settings."""
 import base64
 from getpass import getpass
 import json
@@ -18,8 +18,7 @@ if not values:
     if not ssid or not 8 <= len(password) <= 63:
         sys.exit("Enter a network name and an 8 to 63 character Wi-Fi password.")
     values = dict(wifi_ssid=ssid, wifi_password=password,
-                  api_key=base64.b64encode(secrets.token_bytes(32)).decode(),
-                  web_password=secrets.token_urlsafe(16), ota_password=secrets.token_urlsafe(24))
+                  api_key=base64.b64encode(secrets.token_bytes(32)).decode())
 
 lat = float(input("Map latitude (decimal degrees): "))
 lon = float(input("Map longitude (negative west of Greenwich): "))
