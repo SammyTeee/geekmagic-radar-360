@@ -42,7 +42,7 @@ inline bool download(Tile &tile) {
   return ok;
 }
 template<typename Canvas,typename Font>
-void draw_airports(Canvas &canvas,float km,Font *font,esphome::Color color) {
+void draw_airports(Canvas &canvas,float km,Font *font,esphome::Color color,esphome::Color background) {
   using esphome::display::TextAlign;
   constexpr double radians=0.0174532925199433;
   constexpr double earth_km=6378.137;
@@ -112,7 +112,7 @@ void draw_airports(Canvas &canvas,float km,Font *font,esphome::Color color) {
         return box.overlaps({other.x-3,other.y-5,other.x+3,other.y+5});
       })) continue;
       labels.push_back(box);
-      canvas.filled_rectangle(box.l,box.t,box.r-box.l,box.b-box.t,esphome::Color(6,16,23));
+      canvas.filled_rectangle(box.l,box.t,box.r-box.l,box.b-box.t,background);
       canvas.print(x,y,font,color,TextAlign::CENTER,marker.code);
       canvas.protect_cached_region(box.l,box.t,box.r-box.l,box.b-box.t);
       break;

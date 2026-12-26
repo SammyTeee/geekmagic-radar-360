@@ -79,6 +79,13 @@ time:
     timezone: ${radar_timezone}
     id: clock_time
 
+sun:
+  id: radar_sun
+  time_id: clock_time
+  # Replaced by the configured map centre during startup.
+  latitude: 0
+  longitude: 0
+
 web_server:
   port: 80
   version: 3
@@ -105,7 +112,15 @@ select:
     optimistic: true
     restore_value: true
     options: ["0.5 km", "1 km", "1.67 km", "2.5 km", "5 km", "10 km", "15 km", "20 km", "25 km", "30 km", "40 km", "50 km"]
-    initial_option: "1.67 km"
+    initial_option: "25 km"
+  - platform: template
+    name: Map theme
+    id: map_theme
+    web_server: {sorting_group_id: layers_group}
+    optimistic: true
+    restore_value: true
+    options: ["Auto", "Day", "Night"]
+    initial_option: "Auto"
   - platform: template
     name: Display view
     web_server: {sorting_group_id: screen_group}
@@ -295,6 +310,8 @@ interval:
           if(!started && wifi::global_wifi_component->is_connected()) {
             flights::endpoint=id(source_url);
             if(sscanf(flights::endpoint.c_str(),"https://opendata.adsb.fi/api/v3/lat/%lf/lon/%lf",&flights::latitude,&flights::longitude)!=2) return;
+            id(radar_sun).set_latitude(flights::latitude);
+            id(radar_sun).set_longitude(flights::longitude);
             started=xTaskCreatePinnedToCore(flights::run,"flight_poll",12288,nullptr,1,nullptr,0)==pdPASS;
           }
           std::lock_guard<std::mutex> guard(flights::lock);
@@ -480,14 +497,19 @@ display:
       detail_changed|=last_photo!=photo_id;
       last_photo=photo_id;
       bool full=detail_changed || previous_view!=active_view || previous_pin!=id(pinned) || previous_online!=online;
+      const auto &palette=SweepCanvas::map_palette(id(map_theme).active_index().value_or(0),id(radar_sun));
       float km=strtof(id(radius).current_option().c_str(),nullptr);
-      if (!(km>=0.5f && km<=50.0f) || km==1.67f) km=5.0f/3;
+      if (!(km>=0.5f && km<=50.0f)) km=25.0f;
+      if (km==1.67f) km=5.0f/3;
       int zoom=lroundf(km*100);
       float scale=(5.0f/3)/km;
       static int previous_layers=-1;
+      static bool previous_day=false;
       int layers=id(map_layer).state | (int(id(range_rings).state)<<1) | (int(id(flight_labels).state)<<2);
       layers+=zoom*8;
       full=full || layers!=previous_layers;
+      full|=previous_day!=palette.day;
+      previous_day=palette.day;
       previous_layers=layers;
       if (active_view==0 && previous_traffic!=id(traffic)) {
         full=true;
@@ -510,7 +532,7 @@ display:
         if(full) {
           markers.clear();
           canvas.begin_cache();
-          canvas.fill(Color(6,16,23));
+          canvas.fill(palette.background);
           if(id(map_layer).state) {
             auto *layer=id(home_map);
             float extent=5.0f/3;
@@ -526,14 +548,18 @@ display:
                 if(layer!=id(home_map)) {
                   // ESPHome stores these 8-bit map layers as alpha masks.
                   int light=255-pixel.w;
-                  pixel=Color(6+light/3,18+light/2,25+light/2);
+                  pixel=palette.map_pixel(light);
+                } else if(palette.day) {
+                  // Recover the detail intensity from the embedded close-up blue channel.
+                  int detail=std::clamp((int(pixel.b)-32)*255/61,0,255);
+                  pixel=palette.map_pixel(detail);
                 }
                 canvas.draw_pixel_at(x,y,pixel);
               }
             }
           }
-          if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,grid);
-          canvas.line(3,180,357,180,grid); canvas.line(180,3,180,357,grid);
+          if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,palette.grid);
+          canvas.line(3,180,357,180,palette.grid); canvas.line(180,3,180,357,palette.grid);
           if(id(map_layer).state) {
             struct Bounds { int l,t,r,b; };
             Bounds used[12];
@@ -542,7 +568,7 @@ display:
               if(!place.name) break;
               int x=180+lroundf(place.x*180/km), y=180+lroundf(place.y*180/km);
               if((x-180)*(x-180)+(y-180)*(y-180)>168*168) continue;
-              Color label_color=place.airport ? amber : Color(160,184,189);
+              Color label_color=place.airport ? palette.airport : palette.place;
               if(place.airport) canvas.draw_airport(x,y,label_color);
               if(count==12) continue;
               // Place edge labels toward the centre so the full name fits.
@@ -565,7 +591,7 @@ display:
               canvas.print(x,label_y,id(caption),label_color,align,place.name);
             }
           }
-          canvas.filled_circle(180,180,3,ink);
+          canvas.filled_circle(180,180,3,palette.ink);
           const auto &data=id(traffic);
           size_t start=0;
           int index=0;
@@ -637,9 +663,9 @@ display:
           int light=int(22*fade*fade);
           if (!light) continue;
           for(int r=3;r<=177;r++)
-            canvas.glow_pixel(180+lroundf(r*dx),180+lroundf(r*dy),light);
+            canvas.glow_pixel(180+lroundf(r*dx),180+lroundf(r*dy),light,palette.day);
         }
-        canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),Color(65,255,120));
+        canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),palette.sweep);
         float travel_seconds=std::min<uint32_t>(millis()-id(flight_stamp),20000)/1000.0f;
         for(const auto &plane : markers) {
           float heading=plane.track*0.01745329252f;
@@ -651,21 +677,21 @@ display:
             float ux=x/distance, uy=y/distance;
             float reach=std::min(distance,174.0f);
             int tx=180+lroundf(ux*reach), ty=180+lroundf(uy*reach);
-            canvas.line(180,180,tx,ty,amber);
+            canvas.line(180,180,tx,ty,palette.airport);
             if(distance>177) {
               canvas.filled_triangle(tx,ty,
                 tx-lroundf(12*ux+5*uy),ty-lroundf(12*uy-5*ux),
-                tx-lroundf(12*ux-5*uy),ty-lroundf(12*uy+5*ux),amber);
+                tx-lroundf(12*ux-5*uy),ty-lroundf(12*uy+5*ux),palette.airport);
             }
           }
           if(distance<=177) {
-            canvas.draw_aircraft(180+x,180+y,plane.helicopter,plane.track,plane.selected?amber:teal,plane.kind);
+            canvas.draw_aircraft(180+x,180+y,plane.helicopter,plane.track,plane.selected?palette.airport:palette.aircraft,plane.kind,palette.day);
             if(id(flight_labels).state)
-              canvas.print(180+x+(x>48?-13:13),180+y,id(caption),ink,
+              canvas.print(180+x+(x>48?-13:13),180+y,id(caption),palette.ink,
                            x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,plane.call.c_str());
           }
         }
-        canvas.filled_circle(180,180,3,ink);
+        canvas.filled_circle(180,180,3,palette.ink);
         static int label_zoom=-1;
         static uint32_t label_start=0;
         static std::string label;
@@ -678,7 +704,7 @@ display:
         uint32_t age=now-label_start;
         if(tracking && age<5750) {
           canvas.opacity=age<5000 ? 256 : (5750-age)*256/750;
-          canvas.print(180,317,id(small),ink,TextAlign::CENTER,label.c_str());
+          canvas.print(180,317,id(small),palette.ink,TextAlign::CENTER,label.c_str());
           canvas.opacity=256;
         }
         canvas.flush(it);

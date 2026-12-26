@@ -56,6 +56,13 @@ time:
     timezone: ${radar_timezone}
     id: clock_time
 
+sun:
+  id: radar_sun
+  time_id: clock_time
+  # Replaced by the configured map centre during startup.
+  latitude: 0
+  longitude: 0
+
 web_server:
   port: 80
   version: 3
@@ -82,7 +89,15 @@ select:
     optimistic: true
     restore_value: true
     options: ["0.5 km", "1 km", "1.67 km", "2.5 km", "5 km", "10 km", "15 km", "20 km", "25 km", "30 km", "40 km", "50 km"]
-    initial_option: "1.67 km"
+    initial_option: "25 km"
+  - platform: template
+    name: Map theme
+    id: map_theme
+    web_server: {sorting_group_id: layers_group}
+    optimistic: true
+    restore_value: true
+    options: ["Auto", "Day", "Night"]
+    initial_option: "Auto"
 
 text:
   - platform: template
@@ -214,6 +229,8 @@ interval:
                !std::isfinite(lat) || !std::isfinite(lon) || fabs(lat)>85 || fabs(lon)>180) return;
             flights::latitude=lat;
             flights::longitude=lon;
+            id(radar_sun).set_latitude(flights::latitude);
+            id(radar_sun).set_longitude(flights::longitude);
             char url[160];
             snprintf(url,sizeof url,"https://opendata.adsb.fi/api/v3/lat/%.6f/lon/%.6f/dist/15",lat,lon);
             flights::endpoint=url;
@@ -356,7 +373,7 @@ display:
       - [0xFE]
       - [0xEE]
     lambda: |-
-      const Color ink(220,235,242), teal(58,216,187), amber(255,174,75), grid(38,64,75);
+      const Color ink(220,235,242), teal(58,216,187);
       static bool setup_screen=false;
       static std::string prior_message;
       if(!id(configured) || id(show_setup) || !id(radio).is_connected()) {
@@ -397,13 +414,18 @@ display:
       detail_changed|=last_photo!=photo_id;
       last_photo=photo_id;
 
+      const auto &palette=SweepCanvas::map_palette(id(map_theme).active_index().value_or(0),id(radar_sun));
       float km=strtof(id(radius).current_option().c_str(),nullptr);
-      if (!(km>=0.5f && km<=50.0f) || km==1.67f) km=5.0f/3;
+      if (!(km>=0.5f && km<=50.0f)) km=25.0f;
+      if (km==1.67f) km=5.0f/3;
       int zoom=lroundf(km*100);
       float scale=(5.0f/3)/km;
       static int previous_layers=-1;
+      static bool previous_day=false;
       int layers=int(id(range_rings).state)+2*int(id(flight_labels).state)+zoom*4;
       bool full=setup_screen || detail_changed || layers!=previous_layers || previous_traffic!=id(traffic);
+      full|=previous_day!=palette.day;
+      previous_day=palette.day;
       previous_layers=layers;
       setup_screen=false;
       if(full) previous_traffic=id(traffic);
@@ -429,18 +451,18 @@ display:
         if(full) {
           markers.clear();
           canvas.begin_cache();
-          canvas.fill(Color(6,16,23));
+          canvas.fill(palette.background);
           if(auto *map=tiles::layers[slot].load()) {
             for(int y=0;y<360;y++) for(int x=0;x<360;x++) {
               int light=255-map[y*360+x];
-              canvas.draw_pixel_at(x,y,Color(6+light/3,18+light/2,25+light/2));
+              canvas.draw_pixel_at(x,y,palette.map_pixel(light));
             }
-            canvas.print(180,39,id(caption),ink,TextAlign::CENTER,"(c) OpenStreetMap contributors");
+            canvas.print(180,39,id(caption),palette.ink,TextAlign::CENTER,"(c) OpenStreetMap contributors");
           }
-          if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,grid);
-          canvas.line(3,180,357,180,grid); canvas.line(180,3,180,357,grid);
-          canvas.filled_circle(180,180,3,ink);
-          tiles::draw_airports(canvas,km,id(caption),amber);
+          if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,palette.grid);
+          canvas.line(3,180,357,180,palette.grid); canvas.line(180,3,180,357,palette.grid);
+          canvas.filled_circle(180,180,3,palette.ink);
+          tiles::draw_airports(canvas,km,id(caption),palette.airport,palette.background);
           const auto &data=id(traffic);
           size_t start=0;
           int index=0;
@@ -512,9 +534,9 @@ display:
           int light=int(22*fade*fade);
           if (!light) continue;
           for(int r=3;r<=177;r++)
-            canvas.glow_pixel(180+lroundf(r*dx),180+lroundf(r*dy),light);
+            canvas.glow_pixel(180+lroundf(r*dx),180+lroundf(r*dy),light,palette.day);
         }
-        canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),Color(65,255,120));
+        canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),palette.sweep);
         float travel_seconds=std::min<uint32_t>(millis()-id(flight_stamp),20000)/1000.0f;
         for(const auto &plane : markers) {
           float heading=plane.track*0.01745329252f;
@@ -526,21 +548,21 @@ display:
             float ux=x/distance, uy=y/distance;
             float reach=std::min(distance,174.0f);
             int tx=180+lroundf(ux*reach), ty=180+lroundf(uy*reach);
-            canvas.line(180,180,tx,ty,amber);
+            canvas.line(180,180,tx,ty,palette.airport);
             if(distance>177) {
               canvas.filled_triangle(tx,ty,
                 tx-lroundf(12*ux+5*uy),ty-lroundf(12*uy-5*ux),
-                tx-lroundf(12*ux-5*uy),ty-lroundf(12*uy+5*ux),amber);
+                tx-lroundf(12*ux-5*uy),ty-lroundf(12*uy+5*ux),palette.airport);
             }
           }
           if(distance<=177) {
-            canvas.draw_aircraft(180+x,180+y,plane.helicopter,plane.track,plane.selected?amber:teal,plane.kind);
+            canvas.draw_aircraft(180+x,180+y,plane.helicopter,plane.track,plane.selected?palette.airport:palette.aircraft,plane.kind,palette.day);
             if(id(flight_labels).state)
-              canvas.print(180+x+(x>48?-13:13),180+y,id(caption),ink,
+              canvas.print(180+x+(x>48?-13:13),180+y,id(caption),palette.ink,
                            x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,plane.call.c_str());
           }
         }
-        canvas.filled_circle(180,180,3,ink);
+        canvas.filled_circle(180,180,3,palette.ink);
         static int label_zoom=-1;
         static uint32_t label_start=0;
         static std::string label;
@@ -553,7 +575,7 @@ display:
         uint32_t age=now-label_start;
         if(tracking && age<5750) {
           canvas.opacity=age<5000 ? 256 : (5750-age)*256/750;
-          canvas.print(180,317,id(small),ink,TextAlign::CENTER,label.c_str());
+          canvas.print(180,317,id(small),palette.ink,TextAlign::CENTER,label.c_str());
           canvas.opacity=256;
         }
         canvas.flush(it);

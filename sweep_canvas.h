@@ -1,5 +1,6 @@
 #pragma once
 #include "esphome/components/display/display.h"
+#include "esphome/components/sun/sun.h"
 #include "esp_heap_caps.h"
 
 class SweepCanvas : public esphome::display::Display {
@@ -23,21 +24,50 @@ class SweepCanvas : public esphome::display::Display {
  public:
   enum class AircraftClass { normal, police, military, special };
 
-  void draw_aircraft(int x, int y, bool helicopter, int track, esphome::Color color, AircraftClass kind) {
+  struct MapPalette {
+    bool day;
+    esphome::Color background, ink, aircraft, airport, grid, place, sweep;
+
+    esphome::Color map_pixel(int detail) const {
+      if(day) return esphome::Color(236-detail/3,243-detail/4,240-detail/5);
+      return esphome::Color(6+detail/3,18+detail/2,25+detail/2);
+    }
+  };
+
+  static const MapPalette &map_palette(size_t mode,esphome::sun::Sun *sun) {
+    static const MapPalette day{true,{236,243,240},{20,39,57},{0,105,100},
+                                {139,71,0},{120,149,156},{47,66,73},{15,120,63}};
+    static const MapPalette night{false,{6,16,23},{220,235,242},{58,216,187},
+                                  {255,174,75},{38,64,75},{160,184,189},{65,255,120}};
+    if(mode==1) return day;
+    if(mode==2) return night;
+    auto timestamp=sun->get_time()->timestamp_now();
+    if(timestamp<1577836800) return night;
+    static time_t last_minute=-1;
+    static bool daylight=false;
+    if(timestamp/60!=last_minute) {
+      last_minute=timestamp/60;
+      daylight=sun->is_above_horizon();
+    }
+    return daylight ? day : night;
+  }
+
+  void draw_aircraft(int x, int y, bool helicopter, int track, esphome::Color color,
+                     AircraftClass kind, bool day) {
     switch(kind) {
       case AircraftClass::police:
-        color=esphome::Color(95,180,255);
+        color=day ? esphome::Color(0,64,150) : esphome::Color(95,180,255);
         circle(x,y,9,color);
         break;
       case AircraftClass::military:
-        color=esphome::Color(225,150,255);
+        color=day ? esphome::Color(108,35,145) : esphome::Color(225,150,255);
         line(x,y-11,x+11,y,color);
         line(x+11,y,x,y+11,color);
         line(x,y+11,x-11,y,color);
         line(x-11,y,x,y-11,color);
         break;
       case AircraftClass::special:
-        color=esphome::Color(255,225,95);
+        color=day ? esphome::Color(119,88,0) : esphome::Color(255,225,95);
         rectangle(x-9,y-9,19,19,color);
         break;
       case AircraftClass::normal:
@@ -111,13 +141,20 @@ class SweepCanvas : public esphome::display::Display {
       current[y/rows].include(x);
     }
   }
-  void glow_pixel(int x, int y, int brightness) {
-    // Add light to the cached map, preserving the roads and labels.
+  void glow_pixel(int x, int y, int brightness, bool day) {
+    // Tint the cached map so the trail stays visible on either palette.
     int offset=y*width+x;
     uint16_t rgb=__builtin_bswap16(base[offset]);
-    int green=std::min(63, int((rgb>>5)&63)+brightness);
-    int blue=std::min(31, int(rgb&31)+brightness/5);
-    frame[offset]=__builtin_bswap16((rgb&0xf800)|(green<<5)|blue);
+    int red=(rgb>>11)&31, green=(rgb>>5)&63, blue=rgb&31;
+    if(day) {
+      red=std::max(0,red-brightness/2);
+      green=std::max(0,green-brightness/4);
+      blue=std::max(0,blue-brightness/3);
+    } else {
+      green=std::min(63,green+brightness);
+      blue=std::min(31,blue+brightness/5);
+    }
+    frame[offset]=__builtin_bswap16((red<<11)|(green<<5)|blue);
     current[y/rows].include(x);
   }
 
