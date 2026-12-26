@@ -404,8 +404,10 @@ display:
             selected.resize(hex_start);
           }
           flights::show_photo(canvas,hex,id(caption));
-          canvas.filled_rectangle(84,303,192,28,Color(6,16,23));
-          canvas.print(180,317,id(small),ink,TextAlign::CENTER,!tracking?"Flight feed offline":(id(radius).state+" / North up").c_str());
+          if(!tracking) {
+            canvas.filled_rectangle(84,303,192,28,Color(6,16,23));
+            canvas.print(180,317,id(small),ink,TextAlign::CENTER,"Flight feed offline");
+          }
           if(id(detail_index)>=0) {
             canvas.filled_rectangle(58,242,244,54,Color(6,16,23));
             auto split=selected.find('|');
@@ -428,6 +430,21 @@ display:
         }
         canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),Color(65,255,120));
         canvas.filled_circle(180,180,3,ink);
+        static int label_zoom=-1;
+        static uint32_t label_start=0;
+        static std::string label;
+        uint32_t now=millis();
+        if(!tracking || zoom!=label_zoom) {
+          label_zoom=tracking ? zoom : -1;
+          label_start=now;
+          if(tracking) label=id(radius).state+" / North up";
+        }
+        uint32_t age=now-label_start;
+        if(tracking && age<5750) {
+          canvas.opacity=age<5000 ? 256 : (5750-age)*256/750;
+          canvas.print(180,317,id(small),ink,TextAlign::CENTER,label.c_str());
+          canvas.opacity=256;
+        }
         canvas.flush(it);
         return;
       }

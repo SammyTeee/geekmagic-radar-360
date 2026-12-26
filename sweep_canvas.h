@@ -31,6 +31,7 @@ class SweepCanvas : public esphome::display::Display {
     if (!packed) packed=(uint16_t*)heap_caps_malloc(width*rows*2,MALLOC_CAP_DMA);
     return packed!=nullptr;
   }
+  int opacity=256;
   void begin_cache() { caching=true; }
   void draw_pixel_at(int x,int y,esphome::Color color) override {
     if ((unsigned)x>=width || (unsigned)y>=width) return;
@@ -38,6 +39,13 @@ class SweepCanvas : public esphome::display::Display {
     int offset=y*width+x;
     if (caching) base[offset]=__builtin_bswap16(rgb);
     else {
+      if(opacity<256) {
+        uint16_t bg=__builtin_bswap16(frame[offset]);
+        auto blend=[&](int mask) {
+          return (((rgb&mask)*opacity+(bg&mask)*(256-opacity))>>8)&mask;
+        };
+        rgb=blend(0xf800)|blend(0x7e0)|blend(31);
+      }
       frame[offset]=__builtin_bswap16(rgb);
       current[y/rows].include(x);
     }
