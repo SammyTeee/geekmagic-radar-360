@@ -27,6 +27,12 @@ inline std::string field(cJSON *item, const char *key) {
     if((*value>='A' && *value<='Z') || (*value>='0' && *value<='9')) text+=*value;
   return text;
 }
+inline std::string photo_hex(const char *value) {
+  if (!value) return {};
+  std::string hex(value);
+  if (hex.size()!=6 || hex.find_first_not_of("0123456789abcdefABCDEF")!=std::string::npos) return {};
+  return hex;
+}
 inline double number(cJSON *item,const char *key) {
   return cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(item,key));
 }
@@ -54,7 +60,7 @@ inline bool decode(const std::string &body,std::string &data) {
     if(std::isfinite(speed)) snprintf(knots,sizeof knots,"%.0f",speed);
     snprintf(row,sizeof row,"%ld,%ld,%s,%s|%.1f km   %s ft   %s kt",
              lround(dx*106.2),lround(dy*106.2),call.c_str(),kind.c_str(),dist,feet,knots);
-    auto hex=field(item,"hex");
+    auto hex=photo_hex(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item,"hex")));
     planes.emplace_back(dist,std::string(row)+"|"+hex);
   }
   cJSON_Delete(root);
