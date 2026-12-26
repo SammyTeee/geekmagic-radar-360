@@ -10,6 +10,7 @@
 substitutions:
   # Keep "radar21en" for the FIRST upload through the stock firmware's /api/ota (it checks this).
   name: radar21en
+  radar_timezone: UTC
 
 esphome:
   name: ${name}
@@ -25,7 +26,7 @@ esphome:
           ap.set_password(pin);
           id(radio).set_ap(ap);
           web_server_base::global_web_server_base->set_auth_password(pin);
-  includes: [sweep_canvas.h, flight_feed.h, tiles.h]
+  includes: [sweep_canvas.h, flight_feed.h, clock_face.h, tiles.h]
   libraries: ["pngle@1.1.0"]
 
 esp32:
@@ -58,6 +59,11 @@ ota:
 
 preferences:
   flash_write_interval: 1s
+
+time:
+  - platform: sntp
+    timezone: ${radar_timezone}
+    id: clock_time
 
 web_server:
   port: 80
@@ -174,6 +180,7 @@ globals:
   - {id: tap_count, type: int, initial_value: "0"}
   - {id: setup_code, type: std::string}
   - {id: show_setup, type: bool, initial_value: 'false'}
+  - {id: clock_face, type: bool, initial_value: 'false'}
   - {id: configured, type: bool, initial_value: 'false'}
   - {id: flight_stamp, type: uint32_t}
   - {id: detail_index, type: int, initial_value: '-1'}
@@ -184,8 +191,8 @@ interval:
   - interval: 1s
     then:
       - lambda: |-
-          int area=atoi(id(radius).state.c_str());
-          flights::radius_km.store(id(browse_range).state=="50 km" || area>25 ? 50 : 25);
+          int area=atoi(id(radius).current_option().c_str());
+          flights::radius_km.store(id(browse_range).current_option()=="50 km" || area>25 ? 50 : 25);
           static bool started=false;
           if(!started && wifi::global_wifi_component->is_connected()) {
             double lat,lon;
@@ -222,7 +229,11 @@ script:
     then:
       - delay: 330ms
       - lambda: |-
-          if(id(tap_count)==2) {
+          if(id(tap_count)==4) {
+            id(clock_face)=!id(clock_face);
+          } else if(id(clock_face)) {
+            // Keep the radar selection while the clock is open.
+          } else if(id(tap_count)==2) {
             id(detail_index)=-1;
             id(radius).make_call().select_next(true).perform();
           } else if(id(tap_count)==1) {
@@ -348,6 +359,16 @@ display:
         it.print(180,264,id(small),ink,TextAlign::CENTER,joined?"Enter location and restart":"Open 192.168.4.1");
         return;
       }
+      static SweepCanvas canvas;
+      static bool was_clock=false;
+      if (id(clock_face)) {
+        draw_radar_clock(it,canvas,id(large),id(small),!was_clock || setup_screen);
+        was_clock=canvas.ready();
+        setup_screen=false;
+        return;
+      }
+      if (was_clock) setup_screen=true;
+      was_clock=false;
       static std::string previous_traffic;
       bool tracking=id(flight_stamp) && millis()-id(flight_stamp)<45000 && id(traffic)!="!";
       static unsigned last_photo=0;
@@ -364,7 +385,7 @@ display:
       detail_changed|=last_photo!=photo_id;
       last_photo=photo_id;
 
-      float km=strtof(id(radius).state.c_str(),nullptr);
+      float km=strtof(id(radius).current_option().c_str(),nullptr);
       if (!(km>=0.5f && km<=50.0f) || km==1.67f) km=5.0f/3;
       int zoom=lroundf(km*100);
       float scale=(5.0f/3)/km;
@@ -378,7 +399,6 @@ display:
       if (!period) period=2750;
       float sweep=(millis()%period)*(6.2831853f/period)-1.5707963f;
       int trail_length=int(id(trail_size).state);
-      static SweepCanvas canvas;
       int slot=0;
       for(int i=0;i<12;i++) if(fabs(tiles::ranges[i]-km)<0.01) slot=i;
       tiles::requested.store(slot);
@@ -387,7 +407,14 @@ display:
       full|=map_revision!=current;
       map_revision=current;
       if (canvas.ready()) {
+        struct AircraftMarker {
+          int x,y,track,speed;
+          bool helicopter,selected;
+          std::string call;
+        };
+        static std::vector<AircraftMarker> markers;
         if(full) {
+          markers.clear();
           canvas.begin_cache();
           canvas.fill(Color(6,16,23));
           if(auto *map=tiles::layers[slot].load()) {
@@ -409,29 +436,15 @@ display:
             char call[12]={}, metadata[100]={};
             if(sscanf(data.c_str()+start,"%d,%d,%11[A-Z0-9],%99[^;]",&x,&y,call,metadata)==4) {
               const char *details=metadata;
-              int track=-1, consumed=0;
-              if(sscanf(metadata,"@%d,%n",&track,&consumed)==1 && consumed>0)
-                details+=consumed;
-              x=lroundf(x*scale); y=lroundf(y*scale);
-              // North is up. Clamp distant targets to a bearing arrow at the edge.
-              if(index==id(detail_index) && (x || y)) {
-                float distance=hypotf(x,y);
-                float ux=x/distance, uy=y/distance;
-                float reach=std::min(distance,174.0f);
-                int tx=180+lroundf(ux*reach), ty=180+lroundf(uy*reach);
-                canvas.line(180,180,tx,ty,amber);
-                if(distance>177) {
-                  canvas.filled_triangle(tx,ty,
-                    tx-lroundf(12*ux+5*uy),ty-lroundf(12*uy-5*ux),
-                    tx-lroundf(12*ux-5*uy),ty-lroundf(12*uy+5*ux),amber);
-                }
+              int track=-1, speed=0, consumed=0;
+              if(sscanf(metadata,"@%d,%d,%n",&track,&speed,&consumed)!=2 || !consumed) {
+                speed=0;
+                sscanf(metadata,"@%d,%n",&track,&consumed);
               }
-              if(x*x+y*y<=177*177) {
-                canvas.draw_aircraft(180+x,180+y,strncmp(details,"HELI ",5)==0,track,index==id(detail_index)?amber:teal);
-                if(id(flight_labels).state)
-                  canvas.print(180+x+(x>48?-10:10),180+y,id(caption),ink,x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,call);
-              }
-              if(index==id(detail_index)) selected=std::string(call)+" "+details;
+              details+=consumed;
+              bool selected_marker=index==id(detail_index);
+              markers.push_back({x,y,track,speed,strncmp(details,"HELI ",5)==0,selected_marker,call});
+              if(selected_marker) selected=std::string(call)+" "+details;
               ++index;
             }
             auto end=data.find(';',start);
@@ -476,6 +489,31 @@ display:
             canvas.glow_pixel(180+lroundf(r*dx),180+lroundf(r*dy),light);
         }
         canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),Color(65,255,120));
+        float travel_seconds=std::min<uint32_t>(millis()-id(flight_stamp),10000)/1000.0f;
+        for(const auto &plane : markers) {
+          float heading=plane.track*0.01745329252f;
+          float travel=plane.track<0 ? 0 : plane.speed*(1.852f/3600)*106.2f*travel_seconds;
+          int x=lroundf((plane.x+travel*sinf(heading))*scale);
+          int y=lroundf((plane.y-travel*cosf(heading))*scale);
+          float distance=hypotf(x,y);
+          if(plane.selected && distance>0) {
+            float ux=x/distance, uy=y/distance;
+            float reach=std::min(distance,174.0f);
+            int tx=180+lroundf(ux*reach), ty=180+lroundf(uy*reach);
+            canvas.line(180,180,tx,ty,amber);
+            if(distance>177) {
+              canvas.filled_triangle(tx,ty,
+                tx-lroundf(12*ux+5*uy),ty-lroundf(12*uy-5*ux),
+                tx-lroundf(12*ux-5*uy),ty-lroundf(12*uy+5*ux),amber);
+            }
+          }
+          if(distance<=177) {
+            canvas.draw_aircraft(180+x,180+y,plane.helicopter,plane.track,plane.selected?amber:teal);
+            if(id(flight_labels).state)
+              canvas.print(180+x+(x>48?-10:10),180+y,id(caption),ink,
+                           x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,plane.call.c_str());
+          }
+        }
         canvas.filled_circle(180,180,3,ink);
         static int label_zoom=-1;
         static uint32_t label_start=0;
@@ -484,7 +522,7 @@ display:
         if(!tracking || zoom!=label_zoom) {
           label_zoom=tracking ? zoom : -1;
           label_start=now;
-          if(tracking) label=id(radius).state+" / North up";
+          if(tracking) label=id(radius).current_option().str()+" / North up";
         }
         uint32_t age=now-label_start;
         if(tracking && age<5750) {

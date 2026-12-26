@@ -62,7 +62,11 @@ Open http://radar21en.local/ or the IP address shown by your router. Log in as *
 
 The map faces north. Choose a radius from 0.5 to 50 km under Radar radius. Above 25 km the aircraft feed automatically expands to 50 km. Two rings mark half and full range. The aircraft selection radius defaults to 25 km, can be extended to 50 km, and lists up to 12 nearby airborne aircraft with fresh positions. A live feed can have zero aircraft within the map.
 
-Short presses cycle through aircraft. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. Photos have a one-pixel border and stay up for ten seconds from first display. A pending lookup can keep details open for up to 45 seconds. Aircraft icons distinguish helicopters, and plane silhouettes follow reported ground track when available. Airport codes appear when a callsign has a route match. Feed coverage varies. Some aircraft have missing callsigns, speed or altitude.
+Short presses cycle through aircraft. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. Photos have a one-pixel border and stay up for ten seconds from first display. A pending lookup can keep details open for up to 45 seconds.
+
+The current source builds show departure and arrival airport names when a callsign has a route match. Aircraft icons follow the reported ground track and use ground speed to estimate motion for up to ten seconds after each update. The offline map marks airports and airfields from its generated map data. Regenerate the map with `configure.py` to pick up these markers.
+
+On current source builds, press the button four times quickly to toggle the analog clock. It stays open until you toggle it again or restart the device. The clock syncs over Wi-Fi and uses the `radar_timezone` substitution, which defaults to UTC in `download.yaml` and Europe/London in `radar-360.yaml`.
 
 ## Credits
 

@@ -57,11 +57,12 @@ inline bool decode(const std::string &body,std::string &data) {
     double alt=number(item,"alt_baro"), speed=number(item,"gs");
     char row[128], feet[24]="--", knots[24]="--";
     if(std::isfinite(alt)) snprintf(feet,sizeof feet,"%.0f",alt);
-    if(std::isfinite(speed)) snprintf(knots,sizeof knots,"%.0f",speed);
+    if(std::isfinite(speed) && speed>=0) snprintf(knots,sizeof knots,"%.0f",speed);
     double track=number(item,"track");
     int degrees=std::isfinite(track) && track>=0 && track<=360 ? lround(track)%360 : -1;
-    snprintf(row,sizeof row,"%ld,%ld,%s,@%d,%s|%.1f km   %s ft   %s kt",
-             lround(dx*106.2),lround(dy*106.2),call.c_str(),degrees,kind.c_str(),dist,feet,knots);
+    int motion_speed=std::isfinite(speed) && speed>=0 && speed<=1500 ? lround(speed) : 0;
+    snprintf(row,sizeof row,"%ld,%ld,%s,@%d,%d,%s|%.1f km   %s ft   %s kt",
+             lround(dx*106.2),lround(dy*106.2),call.c_str(),degrees,motion_speed,kind.c_str(),dist,feet,knots);
     auto hex=photo_hex(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item,"hex")));
     planes.emplace_back(dist,std::string(row)+"|"+hex);
   }
@@ -105,22 +106,22 @@ struct Photo {
   std::vector<uint8_t> rgb;
 };
 inline Photo photo;
-inline std::string wanted, loading_hex, selected_call, route_call, route, photo_status;
-inline std::string lookup_route(const std::string &call) {
+inline std::string wanted, loading_hex, selected_call, route_call, photo_status;
+struct Route { std::string from, to; };
+inline Route route;
+inline Route lookup_route(const std::string &call) {
   std::string body;
   if(get("https://api.adsbdb.com/v0/callsign/"+call,body)!=200) return {};
   auto root=cJSON_Parse(body.c_str());
   auto info=cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root,"response"),"flightroute");
   auto airport=[&](const char *key) {
     auto item=cJSON_GetObjectItemCaseSensitive(info,key);
-    auto code=field(item,"iata_code");
-    if(code.empty()) code=field(item,"icao_code");
-    return code;
+    const char *name=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item,"name"));
+    return name ? std::string(name) : std::string{};
   };
   auto from=airport("origin"), to=airport("destination");
   cJSON_Delete(root);
-  if(from.empty() || to.empty()) return {};
-  return from+" to "+to;
+  return {std::move(from),std::move(to)};
 }
 inline std::atomic<unsigned> generation{0};
 struct Reader {
@@ -180,11 +181,30 @@ PhotoState show_photo(Canvas &canvas,const std::string &hex, const std::string &
   std::lock_guard<std::mutex> guard(lock);
   wanted=hex;
   selected_call=call;
-  if(!call.empty() && route_call==call && !route.empty()) {
-    canvas.filled_rectangle(97,206,166,26,esphome::Color(6,16,23));
-    canvas.print(180,219,font,esphome::Color(100,240,215),esphome::display::TextAlign::CENTER,route.c_str());
+  bool has_route=!call.empty() && route_call==call && (!route.from.empty() || !route.to.empty());
+  if(has_route) {
+    using esphome::display::TextAlign;
+    canvas.filled_rectangle(42,209,276,34,esphome::Color(6,16,23));
+    auto draw_airport=[&](int y, const char *prefix, const std::string &name) {
+      std::string line=prefix+(name.empty()?std::string("Unknown"):name);
+      int left,top,width,height;
+      canvas.get_text_bounds(180,y,line.c_str(),font,TextAlign::CENTER,&left,&top,&width,&height);
+      if(width>268) {
+        do {
+          size_t end=line.size()-1;
+          while(end && (static_cast<unsigned char>(line[end])&0xc0)==0x80) --end;
+          line.resize(end);
+          auto shortened=line+"...";
+          canvas.get_text_bounds(180,y,shortened.c_str(),font,TextAlign::CENTER,&left,&top,&width,&height);
+        } while(width>268 && !line.empty());
+        line+="...";
+      }
+      canvas.print(180,y,font,esphome::Color(100,240,215),TextAlign::CENTER,line.c_str());
+    };
+    draw_airport(217,"From ",route.from);
+    draw_airport(234,"To ",route.to);
   }
-  if(!call.empty()) photo_status=call+" / "+(hex.empty()?"No ID":photo.hex!=hex?"Checking":photo.rgb.empty()?"No image":"Drawn")+(route_call==call && !route.empty()?" / "+route:"");
+  if(!call.empty()) photo_status=call+" / "+(hex.empty()?"No ID":photo.hex!=hex?"Checking":photo.rgb.empty()?"No image":"Drawn")+(has_route?" / "+route.from+" to "+route.to:"");
   if(!hex.empty() && loading_hex==hex) {
     canvas.filled_rectangle(107,118,146,24,esphome::Color(6,16,23));
     canvas.print(180,130,font,esphome::Color(230,245,255),esphome::display::TextAlign::CENTER,"Loading photo...");
@@ -231,7 +251,7 @@ inline void run(void *) {
         auto match=lookup_route(call);
         std::lock_guard<std::mutex> guard(lock);
         route_call=call;
-        route=match;
+        route=std::move(match);
         ++generation;
         continue;
       }
