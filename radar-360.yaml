@@ -91,6 +91,7 @@ web_server:
     - {id: layers_group, name: Map layers, sorting_weight: 10}
     - {id: sweep_group, name: Radar sweep, sorting_weight: 20}
     - {id: screen_group, name: Display, sorting_weight: 30}
+    - {id: aircraft_group, name: Aircraft, sorting_weight: 40}
 
 select:
   - platform: template
@@ -123,6 +124,15 @@ select:
           id(view_since)=millis();
 
 switch:
+  - platform: template
+    id: clock_switch
+    name: Clock face
+    web_server: {sorting_group_id: screen_group}
+    lambda: return id(clock_face);
+    turn_on_action:
+      - lambda: id(clock_face)=true;
+    turn_off_action:
+      - lambda: id(clock_face)=false; id(view_since)=millis();
   - platform: template
     id: map_layer
     name: Show street map
@@ -190,11 +200,26 @@ number:
 button:
   - platform: template
     name: Next aircraft
+    web_server: {sorting_group_id: aircraft_group, sorting_weight: 1}
     on_press:
       - lambda: |-
           int n=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
           id(detail_index)=(id(detail_index)+1)%n;
           id(detail_since)=millis();
+  - platform: template
+    name: Previous aircraft
+    web_server: {sorting_group_id: aircraft_group, sorting_weight: 2}
+    on_press:
+      - lambda: |-
+          int count=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
+          int selected=id(detail_index);
+          id(detail_index)=selected>0 && selected<count ? selected-1 : count-1;
+          id(detail_since)=millis();
+  - platform: template
+    name: Clear aircraft selection
+    web_server: {sorting_group_id: aircraft_group, sorting_weight: 3}
+    on_press:
+      - lambda: id(detail_index)=-1;
 
 text_sensor:
   - platform: template
@@ -302,6 +327,7 @@ script:
           int taps=id(tap_count);
           if(taps==4) {
             id(clock_face)=!id(clock_face);
+            id(clock_switch).publish_state(id(clock_face));
           } else if(id(clock_face)) {
             // Keep shorter tap sequences from changing the underlying radar view.
           } else if(taps==1 && (!id(last_packet) || millis()-id(last_packet)>30000 || id(view)==0)) {
@@ -515,14 +541,18 @@ display:
             Bounds used[12];
             int count=0;
             for(const auto &place : map_places) {
-              if(!place.name || count==12) break;
+              if(!place.name) break;
               int x=180+lroundf(place.x*180/km), y=180+lroundf(place.y*180/km);
               if((x-180)*(x-180)+(y-180)*(y-180)>168*168) continue;
               Color label_color=place.airport ? amber : Color(160,184,189);
               if(place.airport) {
-                canvas.filled_rectangle(x-3,y-3,7,7,label_color);
-                canvas.line(x-2,y+2,x+2,y-2,Color(6,16,23));
+                canvas.filled_rectangle(x-2,y-4,5,9,label_color);
+                canvas.draw_pixel_at(x,y-2,Color(6,16,23));
+                canvas.draw_pixel_at(x,y,Color(6,16,23));
+                canvas.draw_pixel_at(x,y+2,Color(6,16,23));
+                if(km>=40) continue;
               }
+              if(count==12) continue;
               // Place edge labels toward the centre so the full name fits.
               auto align=y>260 ? TextAlign::BOTTOM_CENTER : TextAlign::TOP_CENTER;
               int gap=place.airport ? 6 : 3;

@@ -51,7 +51,7 @@ jobs:
           wifi_password: "test-password"
           ota_password: "test-password"
           web_password: "test-password"
-          flight_url: "https://opendata.adsb.fi/api/v3/lat/0/lon/0/dist/14"
+          flight_url: '"https://opendata.adsb.fi/api/v3/lat/0/lon/0/dist/14"'
           YAML
       - name: Compile firmware
         run: >-

@@ -78,6 +78,7 @@ web_server:
     - {id: layers_group, name: Map layers, sorting_weight: 10}
     - {id: sweep_group, name: Radar sweep, sorting_weight: 20}
     - {id: screen_group, name: Display, sorting_weight: 30}
+    - {id: aircraft_group, name: Aircraft, sorting_weight: 40}
 
 select:
   - platform: template
@@ -110,15 +111,39 @@ text:
 button:
   - platform: template
     name: Next aircraft
+    web_server: {sorting_group_id: aircraft_group, sorting_weight: 1}
     on_press:
       - lambda: |-
           int n=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
           id(detail_index)=(id(detail_index)+1)%n;
           id(detail_since)=millis();
+  - platform: template
+    name: Previous aircraft
+    web_server: {sorting_group_id: aircraft_group, sorting_weight: 2}
+    on_press:
+      - lambda: |-
+          int count=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
+          int selected=id(detail_index);
+          id(detail_index)=selected>0 && selected<count ? selected-1 : count-1;
+          id(detail_since)=millis();
+  - platform: template
+    name: Clear aircraft selection
+    web_server: {sorting_group_id: aircraft_group, sorting_weight: 3}
+    on_press:
+      - lambda: id(detail_index)=-1;
   - platform: restart
     name: Apply location and restart
 
 switch:
+  - platform: template
+    id: clock_switch
+    name: Clock face
+    web_server: {sorting_group_id: screen_group}
+    lambda: return id(clock_face);
+    turn_on_action:
+      - lambda: id(clock_face)=true;
+    turn_off_action:
+      - lambda: id(clock_face)=false;
   - platform: template
     id: range_rings
     name: Show range rings
@@ -233,6 +258,7 @@ script:
       - lambda: |-
           if(id(tap_count)==4) {
             id(clock_face)=!id(clock_face);
+            id(clock_switch).publish_state(id(clock_face));
           } else if(id(clock_face)) {
             // Keep the radar selection while the clock is open.
           } else if(id(tap_count)==2) {
