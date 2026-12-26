@@ -1,0 +1,430 @@
+# GeekMagic Radar 360 (model RD03, stock firmware id "radar21en"): minimal ESPHome config.
+# 2.1" round 360x360 panel, GC9B72-compatible controller, 4-wire SPI. ESP32-S3R8, 16 MB flash.
+# Standalone flight radar for the round RD03 display.
+#
+#   SPI CLK   GPIO12        Backlight  GPIO5, ACTIVE LOW, PWM dimmable
+#   SPI MOSI  GPIO11        Button     GPIO38, active low, external pull-up
+#   DC        GPIO13        Panel TE   GPIO15 (panel output, optional)
+#   RST       GPIO8         CS         tied low on the board (no pin)
+
+substitutions:
+  # Keep "radar21en" for the FIRST upload through the stock firmware's /api/ota (it checks this).
+  name: radar21en
+
+esphome:
+  name: ${name}
+  compile_process_limit: 2
+  on_boot:
+    priority: 700
+    then:
+      - lambda: |-
+          char pin[13];
+          snprintf(pin,sizeof pin,"%06u%06u",unsigned(esp_random()%1000000),unsigned(esp_random()%1000000));
+          id(setup_code)=pin;
+          auto ap=id(radio).get_ap();
+          ap.set_password(pin);
+          id(radio).set_ap(ap);
+          web_server_base::global_web_server_base->set_auth_password(pin);
+  includes: [sweep_canvas.h, flight_feed.h]
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+http_request:
+  verify_ssl: true
+
+logger:
+
+wifi:
+  id: radio
+  reboot_timeout: 0s
+  ap:
+    ssid: "RD03 Setup"
+    ap_timeout: 15s
+
+captive_portal:
+
+ota:
+  - platform: web_server
+
+preferences:
+  flash_write_interval: 1s
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+  auth:
+    username: admin
+    password: "replaced-at-boot"
+  sorting_groups:
+    - {id: layers_group, name: Map layers, sorting_weight: 10}
+    - {id: sweep_group, name: Radar sweep, sorting_weight: 20}
+    - {id: screen_group, name: Display, sorting_weight: 30}
+
+select:
+  - platform: template
+    name: Aircraft selection radius
+    id: browse_range
+    web_server: {sorting_group_id: layers_group}
+    optimistic: true
+    restore_value: true
+    options: ["25 km", "50 km"]
+    initial_option: "25 km"
+  - platform: template
+    name: Radar radius
+    id: radius
+    web_server: {sorting_group_id: layers_group}
+    optimistic: true
+    restore_value: true
+    options: ["0.5 km", "1 km", "1.67 km"]
+    initial_option: "1.67 km"
+
+text:
+  - platform: template
+    id: centre
+    name: "Location (latitude,longitude)"
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    max_length: 40
+
+button:
+  - platform: restart
+    name: Apply location and restart
+
+switch:
+  - platform: template
+    id: range_rings
+    name: Show range rings
+    web_server: {sorting_group_id: layers_group}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: flight_labels
+    name: Show callsigns
+    web_server: {sorting_group_id: layers_group}
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+number:
+  - platform: template
+    id: sweep_period
+    name: Sweep revolution time
+    web_server: {sorting_group_id: sweep_group}
+    min_value: 1
+    max_value: 8
+    step: 0.25
+    initial_value: 2.75
+    restore_value: true
+    optimistic: true
+    unit_of_measurement: s
+  - platform: template
+    id: trail_size
+    name: Sweep trail angle
+    web_server: {sorting_group_id: sweep_group}
+    min_value: 0
+    max_value: 60
+    step: 1
+    initial_value: 5
+    restore_value: true
+    optimistic: true
+    unit_of_measurement: degrees
+text_sensor:
+  - platform: template
+    id: feed_status
+    name: Flight feed
+    update_interval: never
+font:
+  - file: C:/Windows/Fonts/arial.ttf
+    id: caption
+    size: 13
+  - file: "C:/Windows/Fonts/arial.ttf"
+    id: small
+    size: 18
+  - file: "C:/Windows/Fonts/arialbd.ttf"
+    id: large
+    size: 32
+
+globals:
+  - {id: setup_code, type: std::string}
+  - {id: show_setup, type: bool, initial_value: 'false'}
+  - {id: configured, type: bool, initial_value: 'false'}
+  - {id: flight_stamp, type: uint32_t}
+  - {id: detail_index, type: int, initial_value: '-1'}
+  - {id: detail_since, type: uint32_t}
+  - {id: traffic, type: std::string}
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          flights::radius_km.store(id(browse_range).state=="50 km"?50:25);
+          static bool started=false;
+          if(!started && wifi::global_wifi_component->is_connected()) {
+            double lat,lon;
+            char extra;
+            if(sscanf(id(centre).state.c_str()," %lf , %lf %c",&lat,&lon,&extra)!=2 ||
+               !std::isfinite(lat) || !std::isfinite(lon) || fabs(lat)>85 || fabs(lon)>180) return;
+            flights::latitude=lat;
+            flights::longitude=lon;
+            char url[160];
+            snprintf(url,sizeof url,"https://opendata.adsb.fi/api/v3/lat/%.6f/lon/%.6f/dist/15",lat,lon);
+            flights::endpoint=url;
+            id(configured)=true;
+            started=xTaskCreatePinnedToCore(flights::run,"flight_poll",12288,nullptr,1,nullptr,0)==pdPASS;
+          }
+          std::lock_guard<std::mutex> guard(flights::lock);
+          auto &report=flights::result;
+          if(!report.pending) return;
+          report.pending=false;
+          if(report.status==200) {
+            id(traffic)=report.data;
+            id(flight_stamp)=millis();
+            int n=report.data.empty()?0:1+std::count(report.data.begin(),report.data.end(),';');
+            id(feed_status).publish_state("Live / "+std::to_string(n)+" nearby");
+          } else id(feed_status).publish_state("Feed error "+std::to_string(report.status));
+
+spi:
+  clk_pin: 12
+  mosi_pin: 11
+
+binary_sensor:
+  - platform: gpio
+    id: view_button
+    pin: {number: 38, inverted: true}
+    filters:
+      - delayed_on_off: 20ms
+    on_click:
+      - min_length: 30ms
+        max_length: 699ms
+        then:
+          - lambda: |-
+              int n=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
+              id(detail_index)=(id(detail_index)+1)%n;
+              id(detail_since)=millis();
+      - min_length: 700ms
+        max_length: 15s
+        then:
+          - lambda: id(show_setup)=!id(show_setup);
+
+display:
+  - platform: mipi_spi
+    auto_clear_enabled: false
+    update_interval: 16ms
+    model: custom
+    rotation: 90
+    dimensions:
+      width: 360
+      height: 360
+    bus_mode: single
+    data_rate: 40MHz
+    spi_mode: MODE0
+    dc_pin: 13
+    reset_pin: 8
+    color_order: rgb
+    invert_colors: false
+    # GC9B72 init from github.com/MaliosDark/Arduino_GC9B72, minus its final [0x36, 0x00]
+    # (that would override ESPHome's rotation: setting).
+    init_sequence:
+      - [0xFE]
+      - [0xEF]
+      - [0x80, 0x19]
+      - [0x82, 0x09]
+      - [0x83, 0x03]
+      - [0x88, 0x00]
+      - [0x89, 0x38]
+      - [0x8A, 0x40]
+      - [0x8B, 0x0A]
+      - [0x8C, 0x00]
+      - [0x81, 0xFF]
+      - [0x84, 0xFF]
+      - [0x85, 0xFF]
+      - [0x86, 0xFF]
+      - [0x87, 0xFF]
+      - [0x8E, 0xFF]
+      - [0x8F, 0xFF]
+      - [0x98, 0x3E]
+      - [0x99, 0x3E]
+      - [0x7D, 0x72]
+      - [0x70, 0x02, 0x03, 0x03, 0x06, 0x03, 0x03, 0x09, 0x07, 0x09, 0x03]
+      - [0x90, 0x06, 0x06, 0x01, 0x01]
+      - [0x93, 0x02, 0xFF, 0x00]
+      - [0xCB, 0x02]
+      - [0xFB, 0x00, 0x00]
+      - [0xF6, 0xC0]
+      - [0x6C, 0x00, 0x00, 0x22, 0x00, 0xCC, 0x04, 0x58]
+      - [0xAA, 0x0B, 0x00]
+      - [0xEC, 0x07]
+      - [0xF9, 0x40]
+      - [0xEB, 0x01, 0x67]
+      - [0x74, 0x01, 0x60, 0x00, 0x00, 0x00, 0x00]
+      - [0xB5, 0x14, 0x14, 0x14]
+      - [0x6E, 0x0B, 0x0B, 0x09, 0x09, 0x13, 0x13, 0x11, 0x11, 0x16, 0x15, 0x01, 0x04, 0x00, 0x0D, 0x1D, 0x00, 0x00, 0x1D, 0x0D, 0x00, 0x04, 0x08, 0x15, 0x16, 0x12, 0x12, 0x14, 0x14, 0x0A, 0x0A, 0x0C, 0x0C]
+      - [0x60, 0x38, 0x1C, 0x13, 0x56]
+      - [0x61, 0xF8, 0x0A, 0x13, 0x56]
+      - [0x62, 0xF8, 0x0B, 0x13, 0x56]
+      - [0x63, 0x38, 0x1C, 0x13, 0x56]
+      - [0x64, 0x38, 0x20, 0x72, 0xF8, 0x13, 0x56]
+      - [0x65, 0x78, 0x1A, 0x70, 0x0B, 0x56, 0x13]
+      - [0x66, 0x38, 0x24, 0x72, 0xFC, 0x13, 0x56]
+      - [0x68, 0xB3, 0x08, 0x0E, 0x08, 0x0E, 0x0A, 0x0A]
+      - [0x69, 0xB3, 0x08, 0x0E, 0x08, 0x0E, 0x0A, 0x0A]
+      - [0x6A, 0x00, 0x00]
+      - [0x3A, 0x05]
+      - [0x7C, 0xB6, 0x29]
+      - [0xAC, 0x40]
+      - [0xC3, 0x1A]
+      - [0xC4, 0x24]
+      - [0xC9, 0x2F]
+      - [0xF0, 0x11, 0x17, 0x08, 0x06, 0x05, 0x38]
+      - [0xF1, 0x4D, 0x72, 0x72, 0x2D, 0x34, 0x8F]
+      - [0xF2, 0x11, 0x17, 0x08, 0x06, 0x05, 0x38]
+      - [0xF3, 0x4D, 0x72, 0x72, 0x2D, 0x34, 0x8F]
+      - [0xB4, 0x0A]
+      - [0x35, 0x00]
+      - [0xFE]
+      - [0xEE]
+    lambda: |-
+      const Color ink(220,235,242), teal(58,216,187), amber(255,174,75), grid(38,64,75);
+      static bool setup_screen=false;
+      static std::string prior_message;
+      if(!id(configured) || id(show_setup) || !id(radio).is_connected()) {
+        bool joined=id(radio).is_connected();
+        std::string message=joined?id(radio).get_ip_addresses()[0].str():"RD03 Setup";
+        if(setup_screen && prior_message==message) return;
+        prior_message=message;
+        setup_screen=true;
+        it.fill(Color(6,16,23));
+        it.print(180,74,id(small),teal,TextAlign::CENTER,joined?"Open in browser":"Join Wi-Fi");
+        it.print(180,118,id(large),ink,TextAlign::CENTER,message.c_str());
+        it.print(180,167,id(small),teal,TextAlign::CENTER,joined?"User admin / Password":"Wi-Fi password");
+        it.print(180,209,id(large),ink,TextAlign::CENTER,id(setup_code).c_str());
+        it.print(180,264,id(small),ink,TextAlign::CENTER,joined?"Enter location and restart":"Open 192.168.4.1");
+        return;
+      }
+      static std::string previous_traffic;
+      bool tracking=id(flight_stamp) && millis()-id(flight_stamp)<45000 && id(traffic)!="!";
+      static unsigned last_photo=0;
+      unsigned photo_id=flights::generation.load();
+      static bool was_tracking=false;
+      static int last_detail=-1;
+      if(millis()-id(detail_since)>10000) id(detail_index)=-1;
+      bool detail_changed=last_detail!=id(detail_index) || tracking!=was_tracking;
+      last_detail=id(detail_index);
+      was_tracking=tracking;
+      detail_changed|=last_photo!=photo_id;
+      last_photo=photo_id;
+      int zoom=id(radius).state=="0.5 km"?50:id(radius).state=="1 km"?100:167;
+      float scale=zoom==167?1.0f:166.66667f/zoom;
+      static int previous_layers=-1;
+      int layers=int(id(range_rings).state)+2*int(id(flight_labels).state)+zoom*4;
+      bool full=setup_screen || detail_changed || layers!=previous_layers || previous_traffic!=id(traffic);
+      previous_layers=layers;
+      setup_screen=false;
+      if(full) previous_traffic=id(traffic);
+      uint32_t period=uint32_t(1000*id(sweep_period).state);
+      if (!period) period=2750;
+      float sweep=(millis()%period)*(6.2831853f/period)-1.5707963f;
+      int trail_length=int(id(trail_size).state);
+      static SweepCanvas canvas;
+      if (canvas.ready()) {
+        if(full) {
+          canvas.begin_cache();
+          canvas.fill(Color(6,16,23));
+          if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,grid);
+          canvas.line(3,180,357,180,grid); canvas.line(180,3,180,357,grid);
+          canvas.filled_circle(180,180,3,ink);
+          const auto &data=id(traffic);
+          size_t start=0;
+          int index=0;
+          std::string selected;
+          while(tracking && start<data.size()) {
+            int x,y;
+            char call[12]={}, details[100]={};
+            if(sscanf(data.c_str()+start,"%d,%d,%11[A-Z0-9],%99[^;]",&x,&y,call,details)==4) {
+              x=lroundf(x*scale); y=lroundf(y*scale);
+              // North is up. Clamp distant targets to a bearing arrow at the edge.
+              if(index==id(detail_index) && (x || y)) {
+                float distance=hypotf(x,y);
+                float ux=x/distance, uy=y/distance;
+                float reach=std::min(distance,174.0f);
+                int tx=180+lroundf(ux*reach), ty=180+lroundf(uy*reach);
+                canvas.line(180,180,tx,ty,amber);
+                if(distance>177) {
+                  canvas.filled_triangle(tx,ty,
+                    tx-lroundf(12*ux+5*uy),ty-lroundf(12*uy-5*ux),
+                    tx-lroundf(12*ux-5*uy),ty-lroundf(12*uy+5*ux),amber);
+                }
+              }
+              if(x*x+y*y<=177*177) {
+                canvas.filled_circle(180+x,180+y,4,index==id(detail_index)?amber:teal);
+                if(id(flight_labels).state)
+                  canvas.print(180+x+(x>48?-6:6),180+y,id(caption),ink,x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,call);
+              }
+              if(index==id(detail_index)) selected=std::string(call)+" "+details;
+              ++index;
+            }
+            auto end=data.find(';',start);
+            if(end==std::string::npos) break;
+            start=end+1;
+          }
+          auto hex_start=selected.rfind('|');
+          std::string hex;
+          if(hex_start!=std::string::npos && selected.find('|')!=hex_start) {
+            hex=selected.substr(hex_start+1);
+            selected.resize(hex_start);
+          }
+          flights::show_photo(canvas,hex,id(caption));
+          canvas.filled_rectangle(84,303,192,28,Color(6,16,23));
+          canvas.print(180,317,id(small),ink,TextAlign::CENTER,!tracking?"Flight feed offline":(id(radius).state+" / North up").c_str());
+          if(id(detail_index)>=0) {
+            canvas.filled_rectangle(58,242,244,54,Color(6,16,23));
+            auto split=selected.find('|');
+            canvas.print(180,256,id(small),ink,TextAlign::CENTER,selected.empty()?(tracking?"No nearby aircraft":"Feed offline"):selected.substr(0,split).c_str());
+            if(split!=std::string::npos)
+              canvas.print(180,280,id(caption),teal,TextAlign::CENTER,selected.substr(split+1).c_str());
+          }
+        }
+        canvas.begin_frame(full);
+        // Sub-degree samples keep the short afterglow continuous at the rim.
+        int samples=trail_length*4;
+        for (int i=samples;i>0;--i) {
+          float angle=sweep-i*0.004363323f;
+          float dx=cosf(angle), dy=sinf(angle);
+          float fade=1.0f-float(i)/(samples+1);
+          int light=int(22*fade*fade);
+          if (!light) continue;
+          for(int r=3;r<=177;r++)
+            canvas.glow_pixel(180+lroundf(r*dx),180+lroundf(r*dy),light);
+        }
+        canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),Color(65,255,120));
+        canvas.filled_circle(180,180,3,ink);
+        canvas.flush(it);
+        return;
+      }
+      it.fill(Color(6,16,23));
+      it.print(180,180,id(small),ink,TextAlign::CENTER,"Radar buffer unavailable");
+
+output:
+  - platform: ledc
+    id: backlight_pwm
+    pin:
+      number: 5
+      inverted: true  # LOW = backlight on
+    frequency: 20000Hz
+
+light:
+  - platform: monochromatic
+    name: Backlight
+    web_server: {sorting_group_id: screen_group}
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON

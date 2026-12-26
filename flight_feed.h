@@ -3,6 +3,8 @@
 #include "esp_crt_bundle.h"
 #include "cJSON.h"
 #include <mutex>
+#include <atomic>
+#include "esp32s3/rom/tjpgd.h"
 #include <algorithm>
 #include <cmath>
 
@@ -16,6 +18,7 @@ inline Result result;
 inline std::mutex lock;
 inline std::string endpoint;
 inline double latitude, longitude;
+inline std::atomic<int> radius_km{25};
 
 inline std::string field(cJSON *item, const char *key) {
   const char *value=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item,key));
@@ -37,7 +40,7 @@ inline bool decode(const std::string &body,std::string &data) {
     double dx=(number(item,"lon")-longitude)*111.12*cos(latitude*0.01745329252);
     double dy=(latitude-number(item,"lat"))*111.12;
     double dist=hypot(dx,dy);
-    if(!std::isfinite(dist) || dist>27.8 || number(item,"seen_pos")>45) continue;
+    if(!std::isfinite(dist) || dist>radius_km.load() || number(item,"seen_pos")>45) continue;
     if(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(item,"alt_baro"))) continue;
     auto call=field(item,"flight");
     if(call.empty()) call=field(item,"r");
@@ -51,7 +54,8 @@ inline bool decode(const std::string &body,std::string &data) {
     if(std::isfinite(speed)) snprintf(knots,sizeof knots,"%.0f",speed);
     snprintf(row,sizeof row,"%ld,%ld,%s,%s|%.1f km   %s ft   %s kt",
              lround(dx*106.2),lround(dy*106.2),call.c_str(),kind.c_str(),dist,feet,knots);
-    planes.emplace_back(dist,row);
+    auto hex=field(item,"hex");
+    planes.emplace_back(dist,std::string(row)+"|"+hex);
   }
   cJSON_Delete(root);
   std::sort(planes.begin(),planes.end());
@@ -69,28 +73,115 @@ inline esp_err_t receive(esp_http_client_event_t *event) {
   }
   return ESP_OK;
 }
+
+inline int get(const std::string &url,std::string &body) {
+  esp_http_client_config_t config{};
+  config.url=url.c_str();
+  config.crt_bundle_attach=esp_crt_bundle_attach;
+  config.timeout_ms=5000;
+  config.user_agent="RD03FlightRadar/1.0";
+  config.event_handler=receive;
+  config.user_data=&body;
+  config.disable_auto_redirect=true;
+  auto client=esp_http_client_init(&config);
+  if(!client) return -1;
+  int status=-1;
+  if(esp_http_client_perform(client)==ESP_OK) status=esp_http_client_get_status_code(client);
+  esp_http_client_cleanup(client);
+  return status;
+}
+
+struct Photo {
+  std::string hex,credit;
+  int width=0,height=0;
+  std::vector<uint8_t> rgb;
+};
+inline Photo photo;
+inline std::string wanted;
+inline std::atomic<unsigned> generation{0};
+struct Reader {
+  const std::string &bytes;
+  Photo &image;
+  size_t pos=0;
+};
+inline UINT read_jpeg(JDEC *decoder,BYTE *out,UINT size) {
+  auto &r=*static_cast<Reader*>(decoder->device);
+  size=std::min<size_t>(size,r.bytes.size()-r.pos);
+  if(out) memcpy(out,r.bytes.data()+r.pos,size);
+  r.pos+=size;
+  return size;
+}
+inline UINT draw_block(JDEC *decoder,void *src,JRECT *rect) {
+  auto &img=static_cast<Reader*>(decoder->device)->image;
+  if(rect->right>=img.width || rect->bottom>=img.height || rect->right<rect->left) return 0;
+  size_t length=3*(rect->right-rect->left+1);
+  auto *pixels=static_cast<uint8_t*>(src);
+  for(int y=rect->top;y<=rect->bottom;y++) {
+    memcpy(img.rgb.data()+3*(y*img.width+rect->left),pixels,length);
+    pixels+=length;
+  }
+  return 1;
+}
+inline bool fetch_photo(Photo &img) {
+  std::string json,jpeg,url;
+  if(get("https://airport-data.com/api/ac_thumb.json?m="+img.hex+"&n=1",json)!=200) return false;
+  auto root=cJSON_Parse(json.c_str());
+  auto first=cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root,"data"),0);
+  auto src=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first,"image"));
+  auto author=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first,"photographer"));
+  if(src) url=src;
+  if(author) img.credit=author;
+  cJSON_Delete(root);
+  if(url.rfind("https://airport-data.com/images/aircraft/thumbnails/",0)!=0) return false;
+  if(get(url,jpeg)!=200) return false;
+  Reader reader{jpeg,img};
+  std::vector<uint8_t> work(5000);
+  JDEC decoder{};
+  if(jd_prepare(&decoder,read_jpeg,work.data(),work.size(),&reader)!=JDR_OK) return false;
+  if(!decoder.width || !decoder.height || decoder.width>200 || decoder.height>130) return false;
+  img.width=decoder.width;
+  img.height=decoder.height;
+  img.rgb.resize(img.width*img.height*3);
+  return jd_decomp(&decoder,draw_block,0)==JDR_OK;
+}
+template<typename Canvas,typename Font>
+void show_photo(Canvas &canvas,const std::string &hex, Font *font) {
+  std::lock_guard<std::mutex> guard(lock);
+  wanted=hex;
+  if(hex.empty() || photo.hex!=hex || photo.rgb.empty()) return;
+  int left=180-photo.width/2, top=172-photo.height;
+  const uint8_t *pixel=photo.rgb.data();
+  for(int y=0;y<photo.height;y++) {
+    for(int x=0;x<photo.width;x++,pixel+=3)
+      canvas.draw_pixel_at(left+x,top+y,esphome::Color(pixel[0],pixel[1],pixel[2]));
+  }
+  auto label="Airport-Data / "+photo.credit.substr(0,20);
+  canvas.print(180,187,font,esphome::Color(230,245,255),esphome::display::TextAlign::CENTER,label.c_str());
+}
 inline void run(void *) {
   for(;;) {
-    std::string body, data;
-    esp_http_client_config_t config{};
-    config.url=endpoint.c_str();
-    config.crt_bundle_attach=esp_crt_bundle_attach;
-    config.timeout_ms=8000;
-    config.user_agent="SamRadar360/1.0";
-    config.event_handler=receive;
-    config.user_data=&body;
-    auto client=esp_http_client_init(&config);
-    int status=-1;
-    if(client) {
-      if(esp_http_client_perform(client)==ESP_OK) status=esp_http_client_get_status_code(client);
-      esp_http_client_cleanup(client);
-    }
+    std::string body,data;
+    auto url=endpoint.substr(0,endpoint.rfind('/')+1)+(radius_km.load()==50?"27":"14");
+    int status=get(url,body);
     if(status==200 && !decode(body,data)) status=-2;
     {
       std::lock_guard<std::mutex> guard(lock);
       result={std::move(data),status,true};
     }
-    vTaskDelay(pdMS_TO_TICKS(status==200?10000:60000));
+    uint32_t start=esphome::millis();
+    while(esphome::millis()-start<(status==200?10000u:60000u)) {
+      vTaskDelay(pdMS_TO_TICKS(250));
+      Photo next;
+      {
+        std::lock_guard<std::mutex> guard(lock);
+        if(wanted.size()!=6 || wanted==photo.hex) continue;
+        next.hex=wanted;
+      }
+      if(!fetch_photo(next)) next.rgb.clear();
+      std::lock_guard<std::mutex> guard(lock);
+      photo=std::move(next);
+      ++generation;
+    }
   }
 }
 }

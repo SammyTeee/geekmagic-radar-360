@@ -1,12 +1,24 @@
 # GeekMagic Radar 360
 
-Standalone ESPHome flight radar for the **GeekMagic RD03** with a 360 × 360 round screen. It fetches ADSB.fi traffic over Wi-Fi and draws a sweeping green line over a cached OpenStreetMap background. No PC service or Home Assistant is required after installation.
+[Download the RD03 firmware](https://github.com/SammyTeee/geekmagic-radar-360/releases/download/v1.0.0/RD03-Flight-Radar-v1.0.0.ota.bin) · [Release and checksum](https://github.com/SammyTeee/geekmagic-radar-360/releases/tag/v1.0.0)
 
-## Before installing
+## Install from a Mac or Windows browser
 
-Confirm the label says RD03. Replacing the stock firmware can be permanent. There is no verified stock recovery image included. Keep power connected through the update. Each device needs its own build with its owner's Wi-Fi, map centre and keys.
+**Check the label for GeekMagic RD03 before uploading.** Replacing stock firmware can be permanent. There is no verified stock recovery image included.
 
-## Build on Windows
+1. Download the linked **.bin** file. Leave it in Downloads. You only need a browser.
+2. On the same Wi-Fi as the stock radar, open its local IP address. In **Local Firmware Update**, choose the downloaded file and start the update. Leave power connected through the reboot.
+3. Join **RD03 Setup** from the Wi-Fi menu using the password on the round display. Stay connected if the computer reports no internet. Open **http://192.168.4.1/** if the setup page does not appear automatically. Choose your 2.4 GHz home network and enter its password.
+4. Rejoin the home network and open the IP address on the display using **http://**. Sign in as **admin** with the current code on the screen.
+5. Enter **latitude,longitude** in **Location** using decimal degrees, for example `51.5074,-0.1278`. Press Return, wait a few seconds, then click **Apply location and restart**. Western longitudes use a minus sign.
+
+The web password changes at each boot. Hold the rear button for about one second and release to see the current IP and code. Hold again to close. Use the web panel to change the radius and trail. Short presses cycle through nearby aircraft and show their bearing. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result.
+
+**Aircraft selection radius** sets the button search to 25 or 50 km. **Radar radius** controls the local map independently. The button cycles through up to 12 of the closest aircraft. The device requests a thumbnail from [Airport-Data](https://airport-data.com/api/doc/) using the selected aircraft's Mode-S code. A photo depends on availability and JPEG compatibility. The details remain usable without a match.
+
+This download uses a north-up range grid, with live aircraft and a green sweep. It runs straight from the radar over Wi-Fi. The release source is `download.yaml`. The optional build below adds a personal street map rendered from your coordinates.
+
+## Optional street-map build on Windows
 
 Use Python 3.11, Git and the standard Windows Arial fonts. In PowerShell run the following from the folder where you want the project.
 
@@ -40,7 +52,7 @@ Open http://radar21en.local/ or the IP address shown by your router. Log in as *
 
 ## Using the radar
 
-The map faces north. Choose 0.5, 1 or 1.67 km under Radar radius. Two rings mark half and full range. The feed covers 15 nautical miles and lists up to 12 nearby airborne aircraft with fresh positions. A live feed can have zero aircraft within the map.
+The map faces north. Choose 0.5, 1 or 1.67 km under Radar radius. Two rings mark half and full range. The aircraft selection radius defaults to 25 km, can be extended to 50 km, and lists up to 12 nearby airborne aircraft with fresh positions. A live feed can have zero aircraft within the map.
 
 Short presses cycle through aircraft. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. The details close after ten seconds. Feed coverage varies. Some aircraft have missing callsigns, speed or altitude.
 

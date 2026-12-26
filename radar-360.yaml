@@ -86,6 +86,14 @@ web_server:
 
 select:
   - platform: template
+    name: Aircraft selection radius
+    id: browse_range
+    web_server: {sorting_group_id: layers_group}
+    optimistic: true
+    restore_value: true
+    options: ["25 km", "50 km"]
+    initial_option: "25 km"
+  - platform: template
     name: Radar radius
     id: radius
     web_server: {sorting_group_id: layers_group}
@@ -221,6 +229,7 @@ interval:
   - interval: 1s
     then:
       - lambda: |-
+          flights::radius_km.store(id(browse_range).state=="50 km"?50:25);
           static bool started=false;
           if(!started && wifi::global_wifi_component->is_connected()) {
             flights::endpoint=id(source_url);
@@ -381,12 +390,16 @@ display:
       bool online=id(last_packet) && millis()-id(last_packet)<=30000;
       const int active_view=online ? id(view) : 0;
       bool tracking=id(flight_stamp) && millis()-id(flight_stamp)<45000 && id(traffic)!="!";
+      static unsigned last_photo=0;
+      unsigned photo_id=flights::generation.load();
       static bool was_tracking=false;
       static int last_detail=-1;
       if(millis()-id(detail_since)>10000) id(detail_index)=-1;
       bool detail_changed=last_detail!=id(detail_index) || tracking!=was_tracking;
       last_detail=id(detail_index);
       was_tracking=tracking;
+      detail_changed|=last_photo!=photo_id;
+      last_photo=photo_id;
       bool full=detail_changed || previous_view!=active_view || previous_pin!=id(pinned) || previous_online!=online;
       int zoom=id(radius).state=="0.5 km"?50:id(radius).state=="1 km"?100:167;
       float scale=zoom==167?1.0f:166.66667f/zoom;
@@ -451,6 +464,13 @@ display:
             if(end==std::string::npos) break;
             start=end+1;
           }
+          auto hex_start=selected.rfind('|');
+          std::string hex;
+          if(hex_start!=std::string::npos && selected.find('|')!=hex_start) {
+            hex=selected.substr(hex_start+1);
+            selected.resize(hex_start);
+          }
+          flights::show_photo(canvas,hex,id(caption));
           canvas.filled_rectangle(84,303,192,28,Color(6,16,23));
           canvas.print(180,317,id(small),ink,TextAlign::CENTER,!tracking?"Flight feed offline":(id(radius).state+" / North up").c_str());
           if(id(detail_index)>=0) {
