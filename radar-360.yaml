@@ -280,7 +280,8 @@ script:
             id(detail_since)=millis();
           } else {
             id(detail_index)=-1;
-            id(view)=taps>=3 ? 0 : (id(view)+(taps==2 ? 2 : 1))%3;
+            if(taps==2) id(radius).make_call().select_next(true).perform();
+            id(view)=taps>=2 ? 0 : (id(view)+1)%3;
           }
           id(tap_count)=0;
           id(view_since)=millis();

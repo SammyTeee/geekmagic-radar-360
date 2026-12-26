@@ -156,6 +156,7 @@ font:
     size: 32
 
 globals:
+  - {id: tap_count, type: int, initial_value: "0"}
   - {id: setup_code, type: std::string}
   - {id: show_setup, type: bool, initial_value: 'false'}
   - {id: configured, type: bool, initial_value: 'false'}
@@ -200,24 +201,42 @@ spi:
   clk_pin: 12
   mosi_pin: 11
 
+script:
+  - id: finish_taps
+    mode: restart
+    then:
+      - delay: 330ms
+      - lambda: |-
+          if(id(tap_count)==2) {
+            id(detail_index)=-1;
+            id(radius).make_call().select_next(true).perform();
+          } else if(id(tap_count)==1) {
+            int n=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
+            id(detail_index)=(id(detail_index)+1)%n;
+            id(detail_since)=millis();
+          }
+          id(tap_count)=0;
+
 binary_sensor:
   - platform: gpio
     id: view_button
     pin: {number: 38, inverted: true}
     filters:
       - delayed_on_off: 20ms
+    on_press:
+      - script.stop: finish_taps
     on_click:
-      - min_length: 30ms
+      - min_length: 1ms
         max_length: 699ms
         then:
-          - lambda: |-
-              int n=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
-              id(detail_index)=(id(detail_index)+1)%n;
-              id(detail_since)=millis();
+          - lambda: id(tap_count)++;
+          - script.execute: finish_taps
       - min_length: 700ms
         max_length: 15s
         then:
-          - lambda: id(show_setup)=!id(show_setup);
+          - lambda: |-
+              id(tap_count)=0;
+              id(show_setup)=!id(show_setup);
 
 display:
   - platform: mipi_spi

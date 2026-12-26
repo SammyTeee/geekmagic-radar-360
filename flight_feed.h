@@ -103,7 +103,7 @@ struct Photo {
   std::vector<uint8_t> rgb;
 };
 inline Photo photo;
-inline std::string wanted;
+inline std::string wanted, loading_hex;
 inline std::atomic<unsigned> generation{0};
 struct Reader {
   const std::string &bytes;
@@ -139,6 +139,12 @@ inline bool fetch_photo(Photo &img) {
   if(author) img.credit=author;
   cJSON_Delete(root);
   if(url.rfind("https://airport-data.com/images/aircraft/thumbnails/",0)!=0) return false;
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    if(wanted!=img.hex) return false;
+    loading_hex=img.hex;
+    ++generation;
+  }
   if(get(url,jpeg)!=200) return false;
   Reader reader{jpeg,img};
   std::vector<uint8_t> work(5000);
@@ -154,6 +160,11 @@ template<typename Canvas,typename Font>
 void show_photo(Canvas &canvas,const std::string &hex, Font *font) {
   std::lock_guard<std::mutex> guard(lock);
   wanted=hex;
+  if(!hex.empty() && loading_hex==hex) {
+    canvas.filled_rectangle(107,118,146,24,esphome::Color(6,16,23));
+    canvas.print(180,130,font,esphome::Color(230,245,255),esphome::display::TextAlign::CENTER,"Loading photo...");
+    return;
+  }
   if(hex.empty() || photo.hex!=hex || photo.rgb.empty()) return;
   int left=180-photo.width/2, top=172-photo.height;
   const uint8_t *pixel=photo.rgb.data();
@@ -187,7 +198,8 @@ inline void run(void *) {
       }
       if(!fetch_photo(next)) next.rgb.clear();
       std::lock_guard<std::mutex> guard(lock);
-      photo=std::move(next);
+      loading_hex.clear();
+      if(!next.rgb.empty() || wanted==next.hex) photo=std::move(next);
       ++generation;
     }
   }

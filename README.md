@@ -20,7 +20,7 @@ The device owner needs to read the screen code, join the setup network and suppl
 4. Rejoin the home network and open the IP address on the display using **http://**. Sign in as **admin** with the current code on the screen.
 5. Enter **latitude,longitude** in **Location** using decimal degrees, for example `51.5074,-0.1278`. Press Return, wait a few seconds, then click **Apply location and restart**. Western longitudes use a minus sign.
 
-The web password changes at each boot. Hold the rear button for about one second and release to see the current IP and code. Hold again to close. Use the web panel to change the radius and trail. Short presses cycle through nearby aircraft and show their bearing. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result.
+The web password changes at each boot. Hold the rear button for about one second and release to see the current IP and code. Hold again to close. Use the web panel to change the radius and trail. Single taps cycle through nearby aircraft and show their bearing. In the latest source, double-tap to advance one radar radius preset, wrapping from 50 km to 0.5 km. “Loading photo...” appears only after a thumbnail is found and while it downloads and decodes. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result.
 
 **Aircraft selection radius** sets the button search to 25 or 50 km. **Radar radius** controls the local map independently. The button cycles through up to 12 of the closest aircraft. The device requests a thumbnail from [Airport-Data](https://airport-data.com/api/doc/) using the selected aircraft's Mode-S code. A photo depends on availability and JPEG compatibility. The details remain usable without a match.
 
