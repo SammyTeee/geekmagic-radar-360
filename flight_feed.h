@@ -1,6 +1,10 @@
 #pragma once
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "esphome/core/time.h"
+#include <strings.h>
 #include "cJSON.h"
 #include <mutex>
 #include <atomic>
@@ -82,23 +86,65 @@ inline bool decode(const std::string &body,std::string &data) {
   }
   return true;
 }
+struct PollHeaders {
+  std::string retry_after, date;
+
+  static time_t parse_date(const char *text) {
+    std::tm parsed{};
+    const char *end=strptime(text,"%a, %d %b %Y %H:%M:%S GMT",&parsed);
+    if(!end || *end || parsed.tm_year<70) return 0;
+    auto utc=esphome::ESPTime::from_c_tm(&parsed,0);
+    utc.recalc_timestamp_utc(false);
+    return utc.timestamp;
+  }
+
+  uint64_t retry_delay_ms() const {
+    const char *value=retry_after.c_str();
+    if(*value>='0' && *value<='9') {
+      char *end;
+      unsigned long seconds=strtoul(value,&end,10);
+      if(!*end) return uint64_t(seconds)*1000;
+    }
+    time_t then=parse_date(value);
+    time_t now=parse_date(date.c_str());
+    if(!now) {
+      now=std::time(nullptr);
+      // Ignore an unset local clock until SNTP has synchronized.
+      if(now<1577836800) return 0;
+    }
+    return then>now ? uint64_t(then-now)*1000 : 0;
+  }
+};
+
+struct HttpRequest {
+  std::string &body;
+  PollHeaders *headers;
+};
+
 inline esp_err_t receive(esp_http_client_event_t *event) {
+  auto &request=*static_cast<HttpRequest*>(event->user_data);
   if(event->event_id==HTTP_EVENT_ON_DATA) {
-    auto &body=*static_cast<std::string*>(event->user_data);
-    if(body.size()+event->data_len>65536) return ESP_FAIL;
-    body.append(static_cast<char*>(event->data),event->data_len);
+    if(request.body.size()+event->data_len>65536) return ESP_FAIL;
+    request.body.append(static_cast<char*>(event->data),event->data_len);
+  } else if(event->event_id==HTTP_EVENT_ON_HEADER && request.headers &&
+            event->header_key && event->header_value) {
+    if(strcasecmp(event->header_key,"Retry-After")==0)
+      request.headers->retry_after=event->header_value;
+    else if(strcasecmp(event->header_key,"Date")==0)
+      request.headers->date=event->header_value;
   }
   return ESP_OK;
 }
 
-inline int get(const std::string &url,std::string &body) {
+inline int get(const std::string &url,std::string &body,PollHeaders *headers=nullptr) {
+  HttpRequest request{body,headers};
   esp_http_client_config_t config{};
   config.url=url.c_str();
   config.crt_bundle_attach=esp_crt_bundle_attach;
   config.timeout_ms=5000;
   config.user_agent="RD03FlightRadar/1.0";
   config.event_handler=receive;
-  config.user_data=&body;
+  config.user_data=&request;
   config.disable_auto_redirect=true;
   auto client=esp_http_client_init(&config);
   if(!client) return -1;
@@ -279,17 +325,11 @@ PhotoState show_photo(Canvas &canvas,const std::string &hex, const std::string &
 }
 inline void (*background)()=nullptr;
 inline void run(void *) {
+  uint64_t delay_ms=esp_random()%20001;
+  uint32_t backoff_ms=60000;
   for(;;) {
-    std::string body,data;
-    auto url=endpoint.substr(0,endpoint.rfind('/')+1)+(radius_km.load()==50?"28":"14");
-    int status=get(url,body);
-    if(status==200 && !decode(body,data)) status=-2;
-    {
-      std::lock_guard<std::mutex> guard(lock);
-      result={std::move(data),status,true};
-    }
-    uint32_t start=esphome::millis();
-    while(esphome::millis()-start<(status==200?10000u:60000u)) {
+    int64_t next_poll=esp_timer_get_time()+delay_ms*1000;
+    while(esp_timer_get_time()<next_poll) {
       vTaskDelay(pdMS_TO_TICKS(250));
       if(background) background();
       Photo next;
@@ -313,6 +353,24 @@ inline void run(void *) {
       loading_hex.clear();
       if(!next.rgb.empty() || wanted==next.hex) photo=std::move(next);
       ++generation;
+    }
+    std::string body,data;
+    auto url=endpoint.substr(0,endpoint.rfind('/')+1)+(radius_km.load()==50?"28":"14");
+    PollHeaders headers;
+    int status=get(url,body,&headers);
+    if(status==200 && !decode(body,data)) status=-2;
+    if(status==429) {
+      delay_ms=std::max<uint64_t>(backoff_ms,headers.retry_delay_ms())+esp_random()%5001;
+      backoff_ms=std::min<uint32_t>(backoff_ms*2,900000);
+    } else if(status==200) {
+      delay_ms=15000+esp_random()%5001;
+      backoff_ms=60000;
+    } else {
+      delay_ms=60000+esp_random()%5001;
+    }
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      result={std::move(data),status,true};
     }
   }
 }

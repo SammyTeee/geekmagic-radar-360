@@ -643,7 +643,7 @@ display:
             canvas.glow_pixel(180+lroundf(r*dx),180+lroundf(r*dy),light);
         }
         canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),Color(65,255,120));
-        float travel_seconds=std::min<uint32_t>(millis()-id(flight_stamp),10000)/1000.0f;
+        float travel_seconds=std::min<uint32_t>(millis()-id(flight_stamp),20000)/1000.0f;
         for(const auto &plane : markers) {
           float heading=plane.track*0.01745329252f;
           float travel=plane.track<0 ? 0 : plane.speed*(1.852f/3600)*106.2f*travel_seconds;

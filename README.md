@@ -1,6 +1,6 @@
 # GeekMagic Radar 360
 
-[Download the RD03 firmware](https://github.com/SammyTeee/geekmagic-radar-360/releases/download/v1.2.0/RD03-Flight-Radar-v1.2.0.ota.bin) · [Release and checksum](https://github.com/SammyTeee/geekmagic-radar-360/releases/tag/v1.2.0)
+[Download the latest RD03 firmware and checksum](https://github.com/SammyTeee/geekmagic-radar-360/releases/latest)
 
 ## Using Codex on a Mac
 
@@ -20,7 +20,7 @@ The device owner needs to join the setup network and supply the router's Wi-Fi d
 4. Rejoin the home network and open the IP address on the display using **http://**. The admin panel opens without a login.
 5. Enter **latitude,longitude** in **Location** using decimal degrees, for example `51.5074,-0.1278`. Press Return, wait a few seconds, then click **Apply location and restart**. Western longitudes use a minus sign.
 
-Hold the rear button for about one second and release to see the current IP address. Hold again to close. Use the web panel to change the radius and trail. Single taps cycle through nearby aircraft and show their bearing. Double-tap to advance one radar radius preset, wrapping from 50 km to 0.5 km. “Loading photo...” appears only after a thumbnail is found and while it downloads and decodes. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result.
+Hold the rear button for about one second and release to see the current IP address. Hold again to close. Use the web panel to change the radius and trail. Single taps cycle through nearby aircraft and show their bearing. Double-tap to advance one radar radius preset, wrapping from 50 km to 0.5 km. “Loading photo...” appears only after a thumbnail is found and while it downloads and decodes. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result. Each radar waits a random 0–20 seconds at startup and polls every 15–20 seconds. If the feed returns HTTP 429, the radar waits at least 60 seconds or the server’s longer Retry-After delay.
 
 **Aircraft selection radius** sets the button search to 25 or 50 km. **Radar radius** controls the local map independently. The button cycles through up to 12 of the closest aircraft. The device requests a thumbnail from [Airport-Data](https://airport-data.com/api/doc/) using the selected aircraft's Mode-S code. A photo depends on availability and JPEG compatibility. The details remain usable without a match.
 
@@ -64,7 +64,7 @@ The map faces north. Choose a radius from 0.5 to 50 km under Radar radius. Above
 
 Short presses cycle through aircraft. A blue circle marks UK police callsigns, a purple diamond marks aircraft the feed flags as military, and a yellow square marks other aircraft flagged as interesting. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. Photos have a one-pixel border and stay up for ten seconds from first display. A pending lookup can keep details open for up to 45 seconds.
 
-The current source builds show departure and arrival airport names when a callsign has a route match. Aircraft icons follow the reported ground track and use ground speed to estimate motion for up to ten seconds after each update. The offline map marks airports and airfields with runway symbols. At 40 and 50 km, the symbols appear without airport names. Regenerate the map with `configure.py` to pick up these markers.
+The current source builds show departure and arrival airport names when a callsign has a route match. Aircraft icons follow the reported ground track and use ground speed to estimate motion for up to 20 seconds after each update. The offline map marks airports and airfields with runway symbols. At 40 and 50 km, the symbols appear without airport names. Regenerate the map with `configure.py` to pick up these markers.
 
 On current source builds, press the button four times quickly to toggle the analog clock. It stays open until you toggle it again or restart the device. The clock syncs over Wi-Fi and uses the `radar_timezone` substitution, which defaults to UTC in `download.yaml` and Europe/London in `radar-360.yaml`.
 

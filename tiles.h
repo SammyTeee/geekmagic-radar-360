@@ -55,26 +55,64 @@ void draw_airports(Canvas &canvas,float km,Font *font,esphome::Color color) {
   auto end=std::end(airports::records);
   auto first=std::lower_bound(std::begin(airports::records),end,min_lat,
       [](const airports::Airport &airport,int32_t limit) { return airport.latitude<limit; });
-  std::pair<int,int> labels[12];
-  size_t count=0;
+  struct Marker { int x,y; const char *code; };
+  struct Bounds {
+    int l,t,r,b;
+    bool overlaps(const Bounds &other) const {
+      return l<other.r && other.l<r && t<other.b && other.t<b;
+    }
+  };
+  std::vector<Marker> markers;
+  const Bounds map_credit{75,29,285,49};
   for(auto airport=first;airport!=end && airport->latitude<=max_lat;++airport) {
     double airport_lat=airport->latitude*0.00001*radians;
     double lon_delta=std::remainder(airport->longitude*0.00001-flights::longitude,360.0);
     int x=lround(lon_delta*radians*pixels_per_radian);
     int y=lround((center_y-asinh(tan(airport_lat)))*pixels_per_radian);
     if(std::abs(x)>168 || std::abs(y)>168 || x*x+y*y>168*168) continue;
-    // Keep the tile credit readable at the top of the map.
-    if(y>=-151 && y<=-132 && std::abs(x)<105) continue;
-    canvas.draw_airport(180+x,180+y,color);
-    if(km>=40 || !airport->code[0] || count==12) continue;
-    int label_y=y+(y>80 ? -12 : 12);
-    if(x*x+label_y*label_y>149*149 || (label_y>=-151 && label_y<=-132 && std::abs(x)<105)) continue;
-    auto overlaps=[&](const std::pair<int,int> &label) {
-      return std::abs(x-label.first)<42 && std::abs(label_y-label.second)<17;
+    x+=180;
+    y+=180;
+    if(Bounds{x-3,y-5,x+3,y+5}.overlaps(map_credit)) continue;
+    canvas.draw_airport(x,y,color);
+    if(km<40) markers.push_back({x,y,airport->code});
+  }
+
+  // Prefer shorter airport codes when several airfields share a small area.
+  std::stable_sort(markers.begin(),markers.end(),[](const Marker &a,const Marker &b) {
+    return (strlen(a.code)==3)>(strlen(b.code)==3);
+  });
+  std::vector<Bounds> labels;
+  for(const auto &marker : markers) {
+    if(!marker.code[0] || labels.size()==12) continue;
+    int w,h,l,t;
+    canvas.get_text_bounds(180,180,marker.code,font,TextAlign::CENTER,&l,&t,&w,&h);
+    int dx=w/2+8, dy=h/2+8;
+    int inward_x=marker.x<180 ? 1 : -1;
+    int inward_y=marker.y<180 ? 1 : -1;
+    const std::pair<int,int> offsets[]={
+      {0,inward_y*dy}, {inward_x*dx,0}, {inward_x*dx,inward_y*dy},
+      {0,-inward_y*dy}, {-inward_x*dx,0}, {inward_x*dx,-inward_y*dy},
+      {-inward_x*dx,inward_y*dy}, {-inward_x*dx,-inward_y*dy},
     };
-    if(std::any_of(labels,labels+count,overlaps)) continue;
-    labels[count++]={x,label_y};
-    canvas.print(180+x,180+label_y,font,color,TextAlign::CENTER,airport->code);
+    for(const auto &[ox,oy] : offsets) {
+      int x=marker.x+ox, y=marker.y+oy;
+      canvas.get_text_bounds(x,y,marker.code,font,TextAlign::CENTER,&l,&t,&w,&h);
+      Bounds box{l-2,t-1,l+w+2,t+h+1};
+      int edge_x=std::max(std::abs(box.l-180),std::abs(box.r-180));
+      int edge_y=std::max(std::abs(box.t-180),std::abs(box.b-180));
+      if(edge_x*edge_x+edge_y*edge_y>174*174 || box.overlaps(map_credit)) continue;
+      if(std::any_of(labels.begin(),labels.end(),[&](const Bounds &other) {
+        return box.overlaps(other);
+      })) continue;
+      if(std::any_of(markers.begin(),markers.end(),[&](const Marker &other) {
+        return box.overlaps({other.x-3,other.y-5,other.x+3,other.y+5});
+      })) continue;
+      labels.push_back(box);
+      canvas.filled_rectangle(box.l,box.t,box.r-box.l,box.b-box.t,esphome::Color(6,16,23));
+      canvas.print(x,y,font,color,TextAlign::CENTER,marker.code);
+      canvas.protect_cached_region(box.l,box.t,box.r-box.l,box.b-box.t);
+      break;
+    }
   }
 }
 
