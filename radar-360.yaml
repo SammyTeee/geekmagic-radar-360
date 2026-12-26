@@ -99,7 +99,7 @@ select:
     web_server: {sorting_group_id: layers_group}
     optimistic: true
     restore_value: true
-    options: ["0.5 km", "1 km", "1.67 km"]
+    options: ["0.5 km", "1 km", "1.67 km", "2.5 km", "5 km", "10 km", "15 km", "20 km", "25 km", "30 km", "40 km", "50 km"]
     initial_option: "1.67 km"
   - platform: template
     name: Display view
@@ -190,6 +190,18 @@ text_sensor:
     update_interval: 60s
 
 image:
+  - file: radar-5km.png
+    id: map_5km
+    type: GRAYSCALE
+  - file: radar-10km.png
+    id: map_10km
+    type: GRAYSCALE
+  - file: radar-25km.png
+    id: map_25km
+    type: GRAYSCALE
+  - file: radar-50km.png
+    id: map_50km
+    type: GRAYSCALE
   - file: radar-map.png
     id: home_map
     type: RGB565
@@ -229,7 +241,8 @@ interval:
   - interval: 1s
     then:
       - lambda: |-
-          flights::radius_km.store(id(browse_range).state=="50 km"?50:25);
+          int area=atoi(id(radius).state.c_str());
+          flights::radius_km.store(id(browse_range).state=="50 km" || area>25 ? 50 : 25);
           static bool started=false;
           if(!started && wifi::global_wifi_component->is_connected()) {
             flights::endpoint=id(source_url);
@@ -401,8 +414,10 @@ display:
       detail_changed|=last_photo!=photo_id;
       last_photo=photo_id;
       bool full=detail_changed || previous_view!=active_view || previous_pin!=id(pinned) || previous_online!=online;
-      int zoom=id(radius).state=="0.5 km"?50:id(radius).state=="1 km"?100:167;
-      float scale=zoom==167?1.0f:166.66667f/zoom;
+      float km=strtof(id(radius).state.c_str(),nullptr);
+      if (!(km>=0.5f && km<=50.0f) || km==1.67f) km=5.0f/3;
+      int zoom=lroundf(km*100);
+      float scale=(5.0f/3)/km;
       static int previous_layers=-1;
       int layers=id(map_layer).state | (int(id(range_rings).state)<<1) | (int(id(flight_labels).state)<<2);
       layers+=zoom*8;
@@ -424,8 +439,25 @@ display:
           canvas.begin_cache();
           canvas.fill(Color(6,16,23));
           if(id(map_layer).state) {
-            for(int y=0;y<360;y++) for(int x=0;x<360;x++)
-              canvas.draw_pixel_at(x,y,id(home_map)->get_pixel(180+lroundf((x-180)/scale),180+lroundf((y-180)/scale)));
+            auto *layer=id(home_map);
+            float extent=5.0f/3;
+            if(km>25) { layer=id(map_50km); extent=50; }
+            else if(km>10) { layer=id(map_25km); extent=25; }
+            else if(km>5) { layer=id(map_10km); extent=10; }
+            else if(km>extent) { layer=id(map_5km); extent=5; }
+            int coord[360];
+            for(int i=0;i<360;i++) coord[i]=180+lroundf((i-180)*km/extent);
+            for(int y=0;y<360;y++) {
+              for(int x=0;x<360;x++) {
+                Color pixel=layer->get_pixel(coord[x],coord[y]);
+                if(layer!=id(home_map)) {
+                  // ESPHome stores these 8-bit map layers as alpha masks.
+                  int light=255-pixel.w;
+                  pixel=Color(6+light/3,18+light/2,25+light/2);
+                }
+                canvas.draw_pixel_at(x,y,pixel);
+              }
+            }
           }
           if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,grid);
           canvas.line(3,180,357,180,grid); canvas.line(180,3,180,357,grid);

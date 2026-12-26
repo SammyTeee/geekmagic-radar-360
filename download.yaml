@@ -25,7 +25,8 @@ esphome:
           ap.set_password(pin);
           id(radio).set_ap(ap);
           web_server_base::global_web_server_base->set_auth_password(pin);
-  includes: [sweep_canvas.h, flight_feed.h]
+  includes: [sweep_canvas.h, flight_feed.h, tiles.h]
+  libraries: ["pngle@1.1.0"]
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -85,7 +86,7 @@ select:
     web_server: {sorting_group_id: layers_group}
     optimistic: true
     restore_value: true
-    options: ["0.5 km", "1 km", "1.67 km"]
+    options: ["0.5 km", "1 km", "1.67 km", "2.5 km", "5 km", "10 km", "15 km", "20 km", "25 km", "30 km", "40 km", "50 km"]
     initial_option: "1.67 km"
 
 text:
@@ -167,7 +168,8 @@ interval:
   - interval: 1s
     then:
       - lambda: |-
-          flights::radius_km.store(id(browse_range).state=="50 km"?50:25);
+          int area=atoi(id(radius).state.c_str());
+          flights::radius_km.store(id(browse_range).state=="50 km" || area>25 ? 50 : 25);
           static bool started=false;
           if(!started && wifi::global_wifi_component->is_connected()) {
             double lat,lon;
@@ -179,6 +181,7 @@ interval:
             char url[160];
             snprintf(url,sizeof url,"https://opendata.adsb.fi/api/v3/lat/%.6f/lon/%.6f/dist/15",lat,lon);
             flights::endpoint=url;
+            flights::background=tiles::update;
             id(configured)=true;
             started=xTaskCreatePinnedToCore(flights::run,"flight_poll",12288,nullptr,1,nullptr,0)==pdPASS;
           }
@@ -323,8 +326,11 @@ display:
       was_tracking=tracking;
       detail_changed|=last_photo!=photo_id;
       last_photo=photo_id;
-      int zoom=id(radius).state=="0.5 km"?50:id(radius).state=="1 km"?100:167;
-      float scale=zoom==167?1.0f:166.66667f/zoom;
+
+      float km=strtof(id(radius).state.c_str(),nullptr);
+      if (!(km>=0.5f && km<=50.0f) || km==1.67f) km=5.0f/3;
+      int zoom=lroundf(km*100);
+      float scale=(5.0f/3)/km;
       static int previous_layers=-1;
       int layers=int(id(range_rings).state)+2*int(id(flight_labels).state)+zoom*4;
       bool full=setup_screen || detail_changed || layers!=previous_layers || previous_traffic!=id(traffic);
@@ -336,10 +342,24 @@ display:
       float sweep=(millis()%period)*(6.2831853f/period)-1.5707963f;
       int trail_length=int(id(trail_size).state);
       static SweepCanvas canvas;
+      int slot=0;
+      for(int i=0;i<12;i++) if(fabs(tiles::ranges[i]-km)<0.01) slot=i;
+      tiles::requested.store(slot);
+      static unsigned map_revision=0;
+      unsigned current=tiles::revision.load();
+      full|=map_revision!=current;
+      map_revision=current;
       if (canvas.ready()) {
         if(full) {
           canvas.begin_cache();
           canvas.fill(Color(6,16,23));
+          if(auto *map=tiles::layers[slot].load()) {
+            for(int y=0;y<360;y++) for(int x=0;x<360;x++) {
+              int light=255-map[y*360+x];
+              canvas.draw_pixel_at(x,y,Color(6+light/3,18+light/2,25+light/2));
+            }
+            canvas.print(180,39,id(caption),ink,TextAlign::CENTER,"(c) OpenStreetMap contributors");
+          }
           if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,grid);
           canvas.line(3,180,357,180,grid); canvas.line(180,3,180,357,grid);
           canvas.filled_circle(180,180,3,ink);

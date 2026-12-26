@@ -158,10 +158,11 @@ void show_photo(Canvas &canvas,const std::string &hex, Font *font) {
   auto label="Airport-Data / "+photo.credit.substr(0,20);
   canvas.print(180,187,font,esphome::Color(230,245,255),esphome::display::TextAlign::CENTER,label.c_str());
 }
+inline void (*background)()=nullptr;
 inline void run(void *) {
   for(;;) {
     std::string body,data;
-    auto url=endpoint.substr(0,endpoint.rfind('/')+1)+(radius_km.load()==50?"27":"14");
+    auto url=endpoint.substr(0,endpoint.rfind('/')+1)+(radius_km.load()==50?"28":"14");
     int status=get(url,body);
     if(status==200 && !decode(body,data)) status=-2;
     {
@@ -171,6 +172,7 @@ inline void run(void *) {
     uint32_t start=esphome::millis();
     while(esphome::millis()-start<(status==200?10000u:60000u)) {
       vTaskDelay(pdMS_TO_TICKS(250));
+      if(background) background();
       Photo next;
       {
         std::lock_guard<std::mutex> guard(lock);

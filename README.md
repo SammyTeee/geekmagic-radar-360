@@ -1,6 +1,14 @@
 # GeekMagic Radar 360
 
-[Download the RD03 firmware](https://github.com/SammyTeee/geekmagic-radar-360/releases/download/v1.0.0/RD03-Flight-Radar-v1.0.0.ota.bin) · [Release and checksum](https://github.com/SammyTeee/geekmagic-radar-360/releases/tag/v1.0.0)
+[Download the RD03 firmware](https://github.com/SammyTeee/geekmagic-radar-360/releases/download/v1.1.0/RD03-Flight-Radar-v1.1.0.ota.bin) · [Release and checksum](https://github.com/SammyTeee/geekmagic-radar-360/releases/tag/v1.1.0)
+
+## Using Codex on a Mac
+
+Use Codex on a Mac connected to the radar's home network. Replace the address below with the stock unit's IP address.
+
+> Help me install the latest RD03 release from https://github.com/SammyTeee/geekmagic-radar-360 on my GeekMagic RD03 at http://192.168.x.x/. Read the instructions, verify the download checksum and device identity, and use the local firmware update page. Check with me before flashing. Guide me through Wi-Fi setup and setting the location. Verify flight feed status and the 50 km range afterwards.
+
+The device owner needs to read the screen code, join the setup network and supply the Wi-Fi details. The manual steps below also work if browser control is unavailable.
 
 ## Install from a Mac or Windows browser
 
@@ -16,7 +24,7 @@ The web password changes at each boot. Hold the rear button for about one second
 
 **Aircraft selection radius** sets the button search to 25 or 50 km. **Radar radius** controls the local map independently. The button cycles through up to 12 of the closest aircraft. The device requests a thumbnail from [Airport-Data](https://airport-data.com/api/doc/) using the selected aircraft's Mode-S code. A photo depends on availability and JPEG compatibility. The details remain usable without a match.
 
-This download uses a north-up range grid, with live aircraft and a green sweep. It runs straight from the radar over Wi-Fi. The release source is `download.yaml`. The optional build below adds a personal street map rendered from your coordinates.
+The download shows a north-up range grid while it fetches OpenStreetMap tiles over Wi-Fi for the selected radius. The grid stays usable if tiles are unavailable. Loaded maps stay in RAM until reboot. It runs straight from the radar over Wi-Fi. The release source is `download.yaml`. The optional build below embeds the maps so they work offline.
 
 ## Optional street-map build on Windows
 
@@ -52,7 +60,7 @@ Open http://radar21en.local/ or the IP address shown by your router. Log in as *
 
 ## Using the radar
 
-The map faces north. Choose 0.5, 1 or 1.67 km under Radar radius. Two rings mark half and full range. The aircraft selection radius defaults to 25 km, can be extended to 50 km, and lists up to 12 nearby airborne aircraft with fresh positions. A live feed can have zero aircraft within the map.
+The map faces north. Choose a radius from 0.5 to 50 km under Radar radius. Above 25 km the aircraft feed automatically expands to 50 km. Two rings mark half and full range. The aircraft selection radius defaults to 25 km, can be extended to 50 km, and lists up to 12 nearby airborne aircraft with fresh positions. A live feed can have zero aircraft within the map.
 
 Short presses cycle through aircraft. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. The details close after ten seconds. Feed coverage varies. Some aircraft have missing callsigns, speed or altitude.
 
