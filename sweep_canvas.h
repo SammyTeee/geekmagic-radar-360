@@ -24,6 +24,13 @@ class SweepCanvas : public esphome::display::Display {
  public:
   enum class AircraftClass { normal, police, military, special };
 
+  struct AircraftMarker {
+    int x,y,track,speed;
+    bool helicopter,selected;
+    AircraftClass kind;
+    std::string call,identity;
+  };
+
   struct MapPalette {
     bool day;
     esphome::Color background, ink, aircraft, airport, grid, place, sweep;
@@ -53,41 +60,42 @@ class SweepCanvas : public esphome::display::Display {
   }
 
   void draw_aircraft(int x, int y, bool helicopter, int track, esphome::Color color,
-                     AircraftClass kind, bool day) {
+                     AircraftClass kind, bool day, int size=1, bool mirror=false) {
     switch(kind) {
       case AircraftClass::police:
         color=day ? esphome::Color(0,64,150) : esphome::Color(95,180,255);
-        circle(x,y,9,color);
+        circle(x,y,9*size,color);
         break;
       case AircraftClass::military:
         color=day ? esphome::Color(108,35,145) : esphome::Color(225,150,255);
-        line(x,y-11,x+11,y,color);
-        line(x+11,y,x,y+11,color);
-        line(x,y+11,x-11,y,color);
-        line(x-11,y,x,y-11,color);
+        line(x,y-11*size,x+11*size,y,color);
+        line(x+11*size,y,x,y+11*size,color);
+        line(x,y+11*size,x-11*size,y,color);
+        line(x-11*size,y,x,y-11*size,color);
         break;
       case AircraftClass::special:
         color=day ? esphome::Color(119,88,0) : esphome::Color(255,225,95);
-        rectangle(x-9,y-9,19,19,color);
+        rectangle(x-9*size,y-9*size,18*size+1,18*size+1,color);
         break;
       case AircraftClass::normal:
         break;
     }
     if (helicopter) {
       // Side profile with a main rotor, tail boom, and skid.
-      line(x-5,y-5,x+6,y-5,color);
-      line(x+1,y-4,x+1,y-2,color);
-      filled_circle(x+2,y,3,color);
-      line(x-6,y-2,x,y,color);
-      line(x-6,y-4,x-6,y-1,color);
-      line(x,y+3,x,y+4,color);
-      line(x-2,y+4,x+5,y+4,color);
+      int side=mirror ? -size : size;
+      filled_rectangle(x+(mirror ? -6 : -5)*size,y-5*size,11*size+1,size,color);
+      filled_rectangle(x+(mirror ? -2 : 1)*size,y-4*size,size,2*size+1,color);
+      filled_circle(x+2*side,y,3*size,color);
+      line(x-6*side,y-2*size,x,y,color);
+      line(x-6*side,y-4*size,x-6*side,y-size,color);
+      line(x,y+3*size,x,y+4*size,color);
+      filled_rectangle(x+(mirror ? -5 : -2)*size,y+4*size,7*size+1,size,color);
     } else {
       // Top view with swept wings and a short tailplane.
       float radians=(track<0 ? 0 : track)*0.01745329252f;
       float c=cosf(radians), s=sinf(radians);
-      auto px=[&](int dx,int dy) { return x+lroundf(dx*c-dy*s); };
-      auto py=[&](int dx,int dy) { return y+lroundf(dx*s+dy*c); };
+      auto px=[&](int dx,int dy) { return x+lroundf(size*(dx*c-dy*s)); };
+      auto py=[&](int dx,int dy) { return y+lroundf(size*(dx*s+dy*c)); };
       auto triangle=[&](int ax,int ay,int bx,int by,int cx,int cy) {
         filled_triangle(px(ax,ay),py(ax,ay),px(bx,by),py(bx,by),px(cx,cy),py(cx,cy),color);
       };
@@ -96,6 +104,76 @@ class SweepCanvas : public esphome::display::Display {
       triangle(0,3,-3,6,3,6);
     }
   }
+ private:
+  // The last reported aircraft inside the displayed radius.
+  std::vector<std::string> visible_aircraft;
+  uint32_t observed_stamp=0, flyby_start=0;
+  int observed_zoom=-1;
+  size_t observed_mode=0;
+  bool have_alerted=false, flyby_active=false;
+  AircraftMarker flyby_aircraft{};
+
+ public:
+  void reset_flyby() {
+    observed_zoom=-1;
+    flyby_active=false;
+  }
+
+  void update_flyby(const std::vector<AircraftMarker> &markers,float scale,int zoom,
+                    uint32_t stamp,size_t mode,bool tracking,bool has_selection,uint32_t now) {
+    if(!tracking || mode==0) {
+      reset_flyby();
+      return;
+    }
+    bool baseline=zoom!=observed_zoom || mode!=observed_mode;
+    if(baseline || has_selection) flyby_active=false;
+    if(!baseline && stamp==observed_stamp) return;
+    observed_zoom=zoom;
+    observed_mode=mode;
+    observed_stamp=stamp;
+
+    bool may_alert=!baseline && !has_selection && (!have_alerted || now-flyby_start>=30000);
+    std::vector<std::string> current_aircraft;
+    current_aircraft.reserve(markers.size());
+    for(const auto &plane : markers) {
+      if(hypotf(plane.x,plane.y)*scale>177) continue;
+      current_aircraft.push_back(plane.identity);
+      if(!may_alert || (mode==2 && plane.kind==AircraftClass::normal) ||
+         std::find(visible_aircraft.begin(),visible_aircraft.end(),plane.identity)!=visible_aircraft.end())
+        continue;
+      flyby_aircraft=plane;
+      flyby_start=now;
+      flyby_active=have_alerted=true;
+      may_alert=false;
+    }
+    visible_aircraft=std::move(current_aircraft);
+  }
+
+  template<typename Font>
+  void draw_flyby(Font *font,const MapPalette &palette,uint32_t now) {
+    if(!flyby_active) return;
+    constexpr uint32_t duration=1200;
+    uint32_t elapsed=now-flyby_start;
+    if(elapsed>=duration) {
+      flyby_active=false;
+      return;
+    }
+    float progress=float(elapsed)/duration;
+    bool west=flyby_aircraft.track>180;
+    int x=74+lroundf(212*(west ? 1-progress : progress));
+    int y=86-lroundf(22*sinf(progress*3.14159265f));
+    int fade=std::min<int>(elapsed,duration-elapsed);
+    opacity=std::min(256,fade*256/160);
+    draw_aircraft(x,y,flyby_aircraft.helicopter,west ? 270 : 90,palette.aircraft,
+                  flyby_aircraft.kind,palette.day,3,west);
+    using esphome::display::TextAlign;
+    int label_y=y+31, left,top,w,h;
+    get_text_bounds(x,label_y,flyby_aircraft.call.c_str(),font,TextAlign::CENTER,&left,&top,&w,&h);
+    filled_rectangle(left-4,top-1,w+8,h+2,palette.background);
+    print(x,label_y,font,palette.ink,TextAlign::CENTER,flyby_aircraft.call.c_str());
+    opacity=256;
+  }
+
   void draw_airport(int x,int y,esphome::Color color) {
     filled_rectangle(x-2,y-4,5,9,color);
     for(int offset : {-2,0,2})

@@ -98,6 +98,14 @@ select:
     restore_value: true
     options: ["Auto", "Day", "Night"]
     initial_option: "Auto"
+  - platform: template
+    name: New aircraft fly-by
+    id: flyby_mode
+    web_server: {sorting_group_id: aircraft_group}
+    optimistic: true
+    restore_value: true
+    options: ["Off", "All aircraft", "Highlighted aircraft only"]
+    initial_option: "All aircraft"
 
 text:
   - platform: template
@@ -374,9 +382,11 @@ display:
       - [0xEE]
     lambda: |-
       const Color ink(220,235,242), teal(58,216,187);
+      static SweepCanvas canvas;
       static bool setup_screen=false;
       static std::string prior_message;
       if(!id(configured) || id(show_setup) || !id(radio).is_connected()) {
+        canvas.reset_flyby();
         bool joined=id(radio).is_connected();
         std::string message=joined?id(radio).get_ip_addresses()[0].str():"RD03 Setup";
         if(setup_screen && prior_message==message) return;
@@ -388,9 +398,9 @@ display:
         it.print(180,178,id(small),ink,TextAlign::CENTER,joined?"Enter location and restart":"Open 192.168.4.1");
         return;
       }
-      static SweepCanvas canvas;
       static bool was_clock=false;
       if (id(clock_face)) {
+        canvas.reset_flyby();
         draw_radar_clock(it,canvas,id(large),id(small),!was_clock || setup_screen);
         was_clock=canvas.ready();
         setup_screen=false;
@@ -441,13 +451,7 @@ display:
       full|=map_revision!=current;
       map_revision=current;
       if (canvas.ready()) {
-        struct AircraftMarker {
-          int x,y,track,speed;
-          bool helicopter,selected;
-          SweepCanvas::AircraftClass kind;
-          std::string call;
-        };
-        static std::vector<AircraftMarker> markers;
+        static std::vector<SweepCanvas::AircraftMarker> markers;
         if(full) {
           markers.clear();
           canvas.begin_cache();
@@ -489,7 +493,10 @@ display:
                 }
                 if(kind!=AircraftClass::normal) details+=2;
               }
-              markers.push_back({x,y,track,speed,strncmp(details,"HELI ",5)==0,selected_marker,kind,call});
+              const char *hex=strrchr(details,'|');
+              std::string identity=hex && strlen(hex+1)==6 ? hex+1 : call;
+              markers.push_back({x,y,track,speed,strncmp(details,"HELI ",5)==0,
+                                 selected_marker,kind,call,std::move(identity)});
               if(selected_marker) selected=std::string(call)+" "+details;
               ++index;
             }
@@ -578,6 +585,9 @@ display:
           canvas.print(180,317,id(small),palette.ink,TextAlign::CENTER,label.c_str());
           canvas.opacity=256;
         }
+        canvas.update_flyby(markers,scale,zoom,id(flight_stamp),id(flyby_mode).active_index().value_or(1),
+                             tracking,id(detail_index)>=0,now);
+        canvas.draw_flyby(id(caption),palette,now);
         canvas.flush(it);
         return;
       }
