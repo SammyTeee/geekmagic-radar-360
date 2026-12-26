@@ -1,0 +1,83 @@
+#pragma once
+#include "esphome/components/display/display.h"
+#include "esp_heap_caps.h"
+
+class SweepCanvas : public esphome::display::Display {
+  static constexpr int width = 360, rows = 12, count = width/rows;
+  struct Strip {
+    int left=width, right=-1;
+    void include(int x) {
+      left=std::min(left,x);
+      right=std::max(right,x);
+    }
+  };
+  Strip last[count], current[count];
+  uint16_t *base=nullptr, *frame=nullptr, *packed=nullptr;
+  bool caching=false;
+
+ public:
+  int get_width_internal() override { return width; }
+  int get_height_internal() override { return width; }
+  esphome::display::DisplayType get_display_type() override {
+    return esphome::display::DISPLAY_TYPE_COLOR;
+  }
+  void update() override {}
+  bool ready() {
+    if (!base) {
+      base=(uint16_t*)heap_caps_malloc(width*width*4,MALLOC_CAP_SPIRAM);
+      if (!base) return false;
+      frame=base+width*width;
+    }
+    if (!packed) packed=(uint16_t*)heap_caps_malloc(width*rows*2,MALLOC_CAP_DMA);
+    return packed!=nullptr;
+  }
+  void begin_cache() { caching=true; }
+  void draw_pixel_at(int x,int y,esphome::Color color) override {
+    if ((unsigned)x>=width || (unsigned)y>=width) return;
+    uint16_t rgb=((color.r&248)<<8)|((color.g&252)<<3)|(color.b>>3);
+    int offset=y*width+x;
+    if (caching) base[offset]=__builtin_bswap16(rgb);
+    else {
+      frame[offset]=__builtin_bswap16(rgb);
+      current[y/rows].include(x);
+    }
+  }
+  void glow_pixel(int x, int y, int brightness) {
+    // Add light to the cached map, preserving the roads and labels.
+    int offset=y*width+x;
+    uint16_t rgb=__builtin_bswap16(base[offset]);
+    int green=std::min(63, int((rgb>>5)&63)+brightness);
+    int blue=std::min(31, int(rgb&31)+brightness/5);
+    frame[offset]=__builtin_bswap16((rgb&0xf800)|(green<<5)|blue);
+    current[y/rows].include(x);
+  }
+
+  void begin_frame(bool rebuild) {
+    caching=false;
+    for(int i=0;i<count;i++) {
+      if(rebuild) last[i]={0,width-1};
+      const auto &s=last[i];
+      if(s.left>s.right) continue;
+      for(int y=i*rows;y<(i+1)*rows;y++) {
+        int pos=y*width+s.left;
+        memcpy(frame+pos,base+pos,2*(s.right-s.left+1));
+      }
+    }
+  }
+  void flush(esphome::display::Display &panel) {
+    using namespace esphome::display;
+    for(int i=0;i<count;i++) {
+      auto bounds=last[i];
+      bounds.left=std::min(bounds.left,current[i].left);
+      bounds.right=std::max(bounds.right,current[i].right);
+      last[i]=current[i];
+      current[i]={};
+      if(bounds.right<bounds.left) continue;
+      int w=bounds.right-bounds.left+1;
+      for(int row=0;row<rows;row++)
+        memcpy(packed+row*w,frame+(i*rows+row)*width+bounds.left,w*2);
+      panel.draw_pixels_at(bounds.left,i*rows,w,rows,(uint8_t*)packed,
+                           COLOR_ORDER_RGB,COLOR_BITNESS_565,true,0,0,0);
+    }
+  }
+};
