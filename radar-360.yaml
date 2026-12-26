@@ -14,7 +14,7 @@ substitutions:
 esphome:
   name: ${name}
   compile_process_limit: 2
-  includes: [sweep_canvas.h, flight_feed.h]
+  includes: [sweep_canvas.h, flight_feed.h, map_places.h]
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -179,7 +179,24 @@ number:
     set_action:
       - lambda: id(view_since)=millis();
 
+button:
+  - platform: template
+    name: Next aircraft
+    on_press:
+      - lambda: |-
+          int n=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
+          id(detail_index)=(id(detail_index)+1)%n;
+          id(detail_since)=millis();
+
 text_sensor:
+  - platform: template
+    name: Last aircraft preview
+    update_interval: 500ms
+    lambda: |-
+      std::lock_guard<std::mutex> guard(flights::lock);
+      if(flights::photo_status.empty() || flights::photo_status==id(preview_status).state) return {};
+      return flights::photo_status;
+    id: preview_status
   - platform: template
     id: feed_status
     name: Flight feed
@@ -408,7 +425,10 @@ display:
       unsigned photo_id=flights::generation.load();
       static bool was_tracking=false;
       static int last_detail=-1;
-      if(millis()-id(detail_since)>10000) id(detail_index)=-1;
+      static auto photo_state=flights::PhotoState::absent;
+      static std::string visible_hex;
+      uint32_t detail_timeout=photo_state==flights::PhotoState::pending ? 45000 : 10000;
+      if(millis()-id(detail_since)>detail_timeout) id(detail_index)=-1;
       bool detail_changed=last_detail!=id(detail_index) || tracking!=was_tracking;
       last_detail=id(detail_index);
       was_tracking=tracking;
@@ -462,6 +482,33 @@ display:
           }
           if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,grid);
           canvas.line(3,180,357,180,grid); canvas.line(180,3,180,357,grid);
+          if(id(map_layer).state) {
+            struct Bounds { int l,t,r,b; };
+            Bounds used[12];
+            int count=0;
+            for(const auto &place : map_places) {
+              if(!place.name || count==12) break;
+              int x=180+lroundf(place.x*180/km), y=180+lroundf(place.y*180/km);
+              if((x-180)*(x-180)+(y-180)*(y-180)>168*168) continue;
+              // Place edge labels toward the centre so the full name fits.
+              auto align=y>260 ? TextAlign::BOTTOM_CENTER : TextAlign::TOP_CENTER;
+              int label_y=y+(y>260 ? -3 : 3);
+              int l,t,w,h;
+              canvas.get_text_bounds(x,label_y,place.name,id(caption),align,&l,&t,&w,&h);
+              Bounds box{l-2,t-1,l+w+2,t+h+1};
+              int edge_x=std::max(abs(box.l-180),abs(box.r-180));
+              int edge_y=std::max(abs(box.t-180),abs(box.b-180));
+              if(edge_x*edge_x+edge_y*edge_y>172*172) continue;
+              bool clear=true;
+              for(int i=0;i<count;i++) {
+                const auto &b=used[i];
+                if(box.l<=b.r && b.l<=box.r && box.t<=b.b && b.t<=box.b) clear=false;
+              }
+              if(!clear) continue;
+              used[count++]=box;
+              canvas.print(x,label_y,id(caption),Color(160,184,189),align,place.name);
+            }
+          }
           canvas.filled_circle(180,180,3,ink);
           const auto &data=id(traffic);
           size_t start=0;
@@ -469,8 +516,12 @@ display:
           std::string selected;
           while(tracking && start<data.size()) {
             int x,y;
-            char call[12]={}, details[100]={};
-            if(sscanf(data.c_str()+start,"%d,%d,%11[A-Z0-9],%99[^;]",&x,&y,call,details)==4) {
+            char call[12]={}, metadata[100]={};
+            if(sscanf(data.c_str()+start,"%d,%d,%11[A-Z0-9],%99[^;]",&x,&y,call,metadata)==4) {
+              const char *details=metadata;
+              int track=-1, consumed=0;
+              if(sscanf(metadata,"@%d,%n",&track,&consumed)==1 && consumed>0)
+                details+=consumed;
               x=lroundf(x*scale); y=lroundf(y*scale);
               // North is up. Clamp distant targets to a bearing arrow at the edge.
               if(index==id(detail_index) && (x || y)) {
@@ -486,9 +537,9 @@ display:
                 }
               }
               if(x*x+y*y<=177*177) {
-                canvas.filled_circle(180+x,180+y,4,index==id(detail_index)?amber:teal);
+                canvas.draw_aircraft(180+x,180+y,strncmp(details,"HELI ",5)==0,track,index==id(detail_index)?amber:teal);
                 if(id(flight_labels).state)
-                  canvas.print(180+x+(x>48?-6:6),180+y,id(caption),ink,x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,call);
+                  canvas.print(180+x+(x>48?-10:10),180+y,id(caption),ink,x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,call);
               }
               if(index==id(detail_index)) selected=std::string(call)+" "+details;
               ++index;
@@ -503,7 +554,13 @@ display:
             hex=selected.substr(hex_start+1);
             selected.resize(hex_start);
           }
-          flights::show_photo(canvas,hex,id(caption));
+          photo_state=flights::show_photo(canvas,hex,selected.substr(0,selected.find(' ')),id(caption));
+          if(photo_state==flights::PhotoState::visible) {
+            if(visible_hex!=hex) id(detail_since)=millis();
+            visible_hex=hex;
+          } else {
+            visible_hex.clear();
+          }
           if(!tracking) {
             canvas.filled_rectangle(84,303,192,28,Color(6,16,23));
             canvas.print(180,317,id(small),ink,TextAlign::CENTER,"Flight feed offline");

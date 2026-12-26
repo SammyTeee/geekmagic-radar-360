@@ -16,6 +16,30 @@ class SweepCanvas : public esphome::display::Display {
   bool caching=false;
 
  public:
+  void draw_aircraft(int x, int y, bool helicopter, int track, esphome::Color color) {
+    if (helicopter) {
+      // Side profile with a main rotor, tail boom, and skid.
+      line(x-5,y-5,x+6,y-5,color);
+      line(x+1,y-4,x+1,y-2,color);
+      filled_circle(x+2,y,3,color);
+      line(x-6,y-2,x,y,color);
+      line(x-6,y-4,x-6,y-1,color);
+      line(x,y+3,x,y+4,color);
+      line(x-2,y+4,x+5,y+4,color);
+    } else {
+      // Top view with swept wings and a short tailplane.
+      float radians=(track<0 ? 0 : track)*0.01745329252f;
+      float c=cosf(radians), s=sinf(radians);
+      auto px=[&](int dx,int dy) { return x+lroundf(dx*c-dy*s); };
+      auto py=[&](int dx,int dy) { return y+lroundf(dx*s+dy*c); };
+      auto triangle=[&](int ax,int ay,int bx,int by,int cx,int cy) {
+        filled_triangle(px(ax,ay),py(ax,ay),px(bx,by),py(bx,by),px(cx,cy),py(cx,cy),color);
+      };
+      triangle(0,-7,-1,5,1,5);
+      triangle(0,-3,-7,2,7,2);
+      triangle(0,3,-3,6,3,6);
+    }
+  }
   int get_width_internal() override { return width; }
   int get_height_internal() override { return width; }
   esphome::display::DisplayType get_display_type() override {

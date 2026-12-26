@@ -58,8 +58,10 @@ inline bool decode(const std::string &body,std::string &data) {
     char row[128], feet[24]="--", knots[24]="--";
     if(std::isfinite(alt)) snprintf(feet,sizeof feet,"%.0f",alt);
     if(std::isfinite(speed)) snprintf(knots,sizeof knots,"%.0f",speed);
-    snprintf(row,sizeof row,"%ld,%ld,%s,%s|%.1f km   %s ft   %s kt",
-             lround(dx*106.2),lround(dy*106.2),call.c_str(),kind.c_str(),dist,feet,knots);
+    double track=number(item,"track");
+    int degrees=std::isfinite(track) && track>=0 && track<=360 ? lround(track)%360 : -1;
+    snprintf(row,sizeof row,"%ld,%ld,%s,@%d,%s|%.1f km   %s ft   %s kt",
+             lround(dx*106.2),lround(dy*106.2),call.c_str(),degrees,kind.c_str(),dist,feet,knots);
     auto hex=photo_hex(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item,"hex")));
     planes.emplace_back(dist,std::string(row)+"|"+hex);
   }
@@ -103,7 +105,23 @@ struct Photo {
   std::vector<uint8_t> rgb;
 };
 inline Photo photo;
-inline std::string wanted, loading_hex;
+inline std::string wanted, loading_hex, selected_call, route_call, route, photo_status;
+inline std::string lookup_route(const std::string &call) {
+  std::string body;
+  if(get("https://api.adsbdb.com/v0/callsign/"+call,body)!=200) return {};
+  auto root=cJSON_Parse(body.c_str());
+  auto info=cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root,"response"),"flightroute");
+  auto airport=[&](const char *key) {
+    auto item=cJSON_GetObjectItemCaseSensitive(info,key);
+    auto code=field(item,"iata_code");
+    if(code.empty()) code=field(item,"icao_code");
+    return code;
+  };
+  auto from=airport("origin"), to=airport("destination");
+  cJSON_Delete(root);
+  if(from.empty() || to.empty()) return {};
+  return from+" to "+to;
+}
 inline std::atomic<unsigned> generation{0};
 struct Reader {
   const std::string &bytes;
@@ -156,17 +174,27 @@ inline bool fetch_photo(Photo &img) {
   img.rgb.resize(img.width*img.height*3);
   return jd_decomp(&decoder,draw_block,0)==JDR_OK;
 }
+enum class PhotoState { pending, absent, visible };
 template<typename Canvas,typename Font>
-void show_photo(Canvas &canvas,const std::string &hex, Font *font) {
+PhotoState show_photo(Canvas &canvas,const std::string &hex, const std::string &call, Font *font) {
   std::lock_guard<std::mutex> guard(lock);
   wanted=hex;
+  selected_call=call;
+  if(!call.empty() && route_call==call && !route.empty()) {
+    canvas.filled_rectangle(97,206,166,26,esphome::Color(6,16,23));
+    canvas.print(180,219,font,esphome::Color(100,240,215),esphome::display::TextAlign::CENTER,route.c_str());
+  }
+  if(!call.empty()) photo_status=call+" / "+(hex.empty()?"No ID":photo.hex!=hex?"Checking":photo.rgb.empty()?"No image":"Drawn")+(route_call==call && !route.empty()?" / "+route:"");
   if(!hex.empty() && loading_hex==hex) {
     canvas.filled_rectangle(107,118,146,24,esphome::Color(6,16,23));
     canvas.print(180,130,font,esphome::Color(230,245,255),esphome::display::TextAlign::CENTER,"Loading photo...");
-    return;
+    return PhotoState::pending;
   }
-  if(hex.empty() || photo.hex!=hex || photo.rgb.empty()) return;
+  if(hex.size()!=6) return PhotoState::absent;
+  if(photo.hex!=hex) return PhotoState::pending;
+  if(photo.rgb.empty()) return PhotoState::absent;
   int left=180-photo.width/2, top=172-photo.height;
+  canvas.rectangle(left-1,top-1,photo.width+2,photo.height+2,esphome::Color(0,0,0));
   const uint8_t *pixel=photo.rgb.data();
   for(int y=0;y<photo.height;y++) {
     for(int x=0;x<photo.width;x++,pixel+=3)
@@ -174,6 +202,7 @@ void show_photo(Canvas &canvas,const std::string &hex, Font *font) {
   }
   auto label="Airport-Data / "+photo.credit.substr(0,20);
   canvas.print(180,187,font,esphome::Color(230,245,255),esphome::display::TextAlign::CENTER,label.c_str());
+  return PhotoState::visible;
 }
 inline void (*background)()=nullptr;
 inline void run(void *) {
@@ -191,10 +220,20 @@ inline void run(void *) {
       vTaskDelay(pdMS_TO_TICKS(250));
       if(background) background();
       Photo next;
+      std::string call;
       {
         std::lock_guard<std::mutex> guard(lock);
-        if(wanted.size()!=6 || wanted==photo.hex) continue;
-        next.hex=wanted;
+        if(wanted.size()==6 && wanted!=photo.hex) next.hex=wanted;
+        else if(!selected_call.empty() && selected_call!=route_call) call=selected_call;
+        else continue;
+      }
+      if(!call.empty()) {
+        auto match=lookup_route(call);
+        std::lock_guard<std::mutex> guard(lock);
+        route_call=call;
+        route=match;
+        ++generation;
+        continue;
       }
       if(!fetch_photo(next)) next.rgb.clear();
       std::lock_guard<std::mutex> guard(lock);

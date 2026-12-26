@@ -1,12 +1,12 @@
 # GeekMagic Radar 360
 
-[Download the RD03 firmware](https://github.com/SammyTeee/geekmagic-radar-360/releases/download/v1.1.0/RD03-Flight-Radar-v1.1.0.ota.bin) · [Release and checksum](https://github.com/SammyTeee/geekmagic-radar-360/releases/tag/v1.1.0)
+[Download the RD03 firmware](https://github.com/SammyTeee/geekmagic-radar-360/releases/download/v1.2.0/RD03-Flight-Radar-v1.2.0.ota.bin) · [Release and checksum](https://github.com/SammyTeee/geekmagic-radar-360/releases/tag/v1.2.0)
 
 ## Using Codex on a Mac
 
 Use Codex on a Mac connected to the radar's home network. Replace the address below with the stock unit's IP address.
 
-> Help me install the latest RD03 release from https://github.com/SammyTeee/geekmagic-radar-360 on my GeekMagic RD03 at http://192.168.x.x/. Read the instructions, verify the download checksum and device identity, and use the local firmware update page. Check with me before flashing. Guide me through Wi-Fi setup and setting the location. Verify flight feed status and the 50 km range afterwards.
+> Clone the repo and download the precompiled .ota.bin from the latest GitHub Release. Skip the optional source build. Help me install it from https://github.com/SammyTeee/geekmagic-radar-360 on my GeekMagic RD03 at http://192.168.x.x/. Read the instructions, verify the download checksum and device identity, and use the local firmware update page. Check with me before flashing. Guide me through Wi-Fi setup and setting the location. Verify flight feed status and the 50 km range afterwards.
 
 The device owner needs to read the screen code, join the setup network and supply the Wi-Fi details. The manual steps below also work if browser control is unavailable.
 
@@ -20,11 +20,11 @@ The device owner needs to read the screen code, join the setup network and suppl
 4. Rejoin the home network and open the IP address on the display using **http://**. Sign in as **admin** with the current code on the screen.
 5. Enter **latitude,longitude** in **Location** using decimal degrees, for example `51.5074,-0.1278`. Press Return, wait a few seconds, then click **Apply location and restart**. Western longitudes use a minus sign.
 
-The web password changes at each boot. Hold the rear button for about one second and release to see the current IP and code. Hold again to close. Use the web panel to change the radius and trail. Single taps cycle through nearby aircraft and show their bearing. In the latest source, double-tap to advance one radar radius preset, wrapping from 50 km to 0.5 km. “Loading photo...” appears only after a thumbnail is found and while it downloads and decodes. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result.
+The web password changes at each boot. Hold the rear button for about one second and release to see the current IP and code. Hold again to close. Use the web panel to change the radius and trail. Single taps cycle through nearby aircraft and show their bearing. Double-tap to advance one radar radius preset, wrapping from 50 km to 0.5 km. “Loading photo...” appears only after a thumbnail is found and while it downloads and decodes. **Flight feed** shows whether ADSB.fi responded. Zero nearby aircraft is a valid result.
 
 **Aircraft selection radius** sets the button search to 25 or 50 km. **Radar radius** controls the local map independently. The button cycles through up to 12 of the closest aircraft. The device requests a thumbnail from [Airport-Data](https://airport-data.com/api/doc/) using the selected aircraft's Mode-S code. A photo depends on availability and JPEG compatibility. The details remain usable without a match.
 
-The download shows a north-up range grid while it fetches OpenStreetMap tiles over Wi-Fi for the selected radius. The grid stays usable if tiles are unavailable. Loaded maps stay in RAM until reboot. It runs straight from the radar over Wi-Fi. The release source is `download.yaml`. The optional build below embeds the maps so they work offline.
+The download shows a north-up range grid while it fetches OpenStreetMap tiles over Wi-Fi for the selected radius. The grid stays usable if tiles are unavailable. Loaded maps stay in RAM until reboot. It runs straight from the radar over Wi-Fi. The release source is `download.yaml`. The optional build below embeds the maps so they work offline and draws place names with the same native font as callsigns. The precompiled release uses the place names printed on its downloadable map tiles.
 
 ## Optional street-map build on Windows
 
@@ -62,8 +62,8 @@ Open http://radar21en.local/ or the IP address shown by your router. Log in as *
 
 The map faces north. Choose a radius from 0.5 to 50 km under Radar radius. Above 25 km the aircraft feed automatically expands to 50 km. Two rings mark half and full range. The aircraft selection radius defaults to 25 km, can be extended to 50 km, and lists up to 12 nearby airborne aircraft with fresh positions. A live feed can have zero aircraft within the map.
 
-Short presses cycle through aircraft. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. The details close after ten seconds. Feed coverage varies. Some aircraft have missing callsigns, speed or altitude.
+Short presses cycle through aircraft. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. Photos have a one-pixel border and stay up for ten seconds from first display. A pending lookup can keep details open for up to 45 seconds. Aircraft icons distinguish helicopters, and plane silhouettes follow reported ground track when available. Airport codes appear when a callsign has a route match. Feed coverage varies. Some aircraft have missing callsigns, speed or altitude.
 
 ## Credits
 
-Based on [Scott Bambrick's RD03 work](https://github.com/scottbambrick/esphome-geekmagic-radar-360) under the included MIT licence. Flight data from [ADSB.fi](https://adsb.fi/). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+Based on [Scott Bambrick's RD03 work](https://github.com/scottbambrick/esphome-geekmagic-radar-360) under the included MIT licence. Flight data from [ADSB.fi](https://adsb.fi/). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The optional offline map uses [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/).

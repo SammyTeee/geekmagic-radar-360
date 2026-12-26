@@ -100,6 +100,13 @@ text:
     max_length: 40
 
 button:
+  - platform: template
+    name: Next aircraft
+    on_press:
+      - lambda: |-
+          int n=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
+          id(detail_index)=(id(detail_index)+1)%n;
+          id(detail_since)=millis();
   - platform: restart
     name: Apply location and restart
 
@@ -140,6 +147,14 @@ number:
     optimistic: true
     unit_of_measurement: degrees
 text_sensor:
+  - platform: template
+    name: Last aircraft preview
+    update_interval: 500ms
+    lambda: |-
+      std::lock_guard<std::mutex> guard(flights::lock);
+      if(flights::photo_status.empty() || flights::photo_status==id(preview_status).state) return {};
+      return flights::photo_status;
+    id: preview_status
   - platform: template
     id: feed_status
     name: Flight feed
@@ -339,7 +354,10 @@ display:
       unsigned photo_id=flights::generation.load();
       static bool was_tracking=false;
       static int last_detail=-1;
-      if(millis()-id(detail_since)>10000) id(detail_index)=-1;
+      static auto photo_state=flights::PhotoState::absent;
+      static std::string visible_hex;
+      uint32_t detail_timeout=photo_state==flights::PhotoState::pending ? 45000 : 10000;
+      if(millis()-id(detail_since)>detail_timeout) id(detail_index)=-1;
       bool detail_changed=last_detail!=id(detail_index) || tracking!=was_tracking;
       last_detail=id(detail_index);
       was_tracking=tracking;
@@ -388,8 +406,12 @@ display:
           std::string selected;
           while(tracking && start<data.size()) {
             int x,y;
-            char call[12]={}, details[100]={};
-            if(sscanf(data.c_str()+start,"%d,%d,%11[A-Z0-9],%99[^;]",&x,&y,call,details)==4) {
+            char call[12]={}, metadata[100]={};
+            if(sscanf(data.c_str()+start,"%d,%d,%11[A-Z0-9],%99[^;]",&x,&y,call,metadata)==4) {
+              const char *details=metadata;
+              int track=-1, consumed=0;
+              if(sscanf(metadata,"@%d,%n",&track,&consumed)==1 && consumed>0)
+                details+=consumed;
               x=lroundf(x*scale); y=lroundf(y*scale);
               // North is up. Clamp distant targets to a bearing arrow at the edge.
               if(index==id(detail_index) && (x || y)) {
@@ -405,9 +427,9 @@ display:
                 }
               }
               if(x*x+y*y<=177*177) {
-                canvas.filled_circle(180+x,180+y,4,index==id(detail_index)?amber:teal);
+                canvas.draw_aircraft(180+x,180+y,strncmp(details,"HELI ",5)==0,track,index==id(detail_index)?amber:teal);
                 if(id(flight_labels).state)
-                  canvas.print(180+x+(x>48?-6:6),180+y,id(caption),ink,x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,call);
+                  canvas.print(180+x+(x>48?-10:10),180+y,id(caption),ink,x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,call);
               }
               if(index==id(detail_index)) selected=std::string(call)+" "+details;
               ++index;
@@ -422,7 +444,13 @@ display:
             hex=selected.substr(hex_start+1);
             selected.resize(hex_start);
           }
-          flights::show_photo(canvas,hex,id(caption));
+          photo_state=flights::show_photo(canvas,hex,selected.substr(0,selected.find(' ')),id(caption));
+          if(photo_state==flights::PhotoState::visible) {
+            if(visible_hex!=hex) id(detail_since)=millis();
+            visible_hex=hex;
+          } else {
+            visible_hex.clear();
+          }
           if(!tracking) {
             canvas.filled_rectangle(84,303,192,28,Color(6,16,23));
             canvas.print(180,317,id(small),ink,TextAlign::CENTER,"Flight feed offline");
