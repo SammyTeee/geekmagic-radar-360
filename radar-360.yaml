@@ -256,6 +256,7 @@ font:
   - file: "${radar_font}"
     id: caption
     size: 13
+    glyphsets: [GF_Latin_Core]
   - file: "${radar_font}"
     id: small
     size: 18
@@ -502,6 +503,7 @@ display:
         struct AircraftMarker {
           int x,y,track,speed;
           bool helicopter,selected;
+          SweepCanvas::AircraftClass kind;
           std::string call;
         };
         static std::vector<AircraftMarker> markers;
@@ -542,10 +544,7 @@ display:
               if((x-180)*(x-180)+(y-180)*(y-180)>168*168) continue;
               Color label_color=place.airport ? amber : Color(160,184,189);
               if(place.airport) {
-                canvas.filled_rectangle(x-2,y-4,5,9,label_color);
-                canvas.draw_pixel_at(x,y-2,Color(6,16,23));
-                canvas.draw_pixel_at(x,y,Color(6,16,23));
-                canvas.draw_pixel_at(x,y+2,Color(6,16,23));
+                canvas.draw_airport(x,y,label_color);
                 if(km>=40) continue;
               }
               if(count==12) continue;
@@ -586,7 +585,17 @@ display:
               }
               details+=consumed;
               bool selected_marker=index==id(detail_index);
-              markers.push_back({x,y,track,speed,strncmp(details,"HELI ",5)==0,selected_marker,call});
+              using AircraftClass=SweepCanvas::AircraftClass;
+              auto kind=AircraftClass::normal;
+              if(details[0] && details[1]==':') {
+                switch(details[0]) {
+                  case 'P': kind=AircraftClass::police; break;
+                  case 'M': kind=AircraftClass::military; break;
+                  case 'S': kind=AircraftClass::special; break;
+                }
+                if(kind!=AircraftClass::normal) details+=2;
+              }
+              markers.push_back({x,y,track,speed,strncmp(details,"HELI ",5)==0,selected_marker,kind,call});
               if(selected_marker) selected=std::string(call)+" "+details;
               ++index;
             }
@@ -612,11 +621,13 @@ display:
             canvas.print(180,317,id(small),ink,TextAlign::CENTER,"Flight feed offline");
           }
           if(id(detail_index)>=0) {
-            canvas.filled_rectangle(58,242,244,54,Color(6,16,23));
+            canvas.filled_rectangle(58,243,244,53,Color(6,16,23));
+            canvas.protect_cached_region(58,243,244,53);
             auto split=selected.find('|');
-            canvas.print(180,256,id(small),ink,TextAlign::CENTER,selected.empty()?(tracking?"No nearby aircraft":"Feed offline"):selected.substr(0,split).c_str());
+            flights::detail_line(canvas,256,228,id(small),ink,
+                                 selected.empty()?(tracking?"No nearby aircraft":"Feed offline"):selected.substr(0,split));
             if(split!=std::string::npos)
-              canvas.print(180,280,id(caption),teal,TextAlign::CENTER,selected.substr(split+1).c_str());
+              flights::detail_line(canvas,280,228,id(caption),teal,selected.substr(split+1));
           }
         }
         canvas.begin_frame(full);
@@ -651,9 +662,9 @@ display:
             }
           }
           if(distance<=177) {
-            canvas.draw_aircraft(180+x,180+y,plane.helicopter,plane.track,plane.selected?amber:teal);
+            canvas.draw_aircraft(180+x,180+y,plane.helicopter,plane.track,plane.selected?amber:teal,plane.kind);
             if(id(flight_labels).state)
-              canvas.print(180+x+(x>48?-10:10),180+y,id(caption),ink,
+              canvas.print(180+x+(x>48?-13:13),180+y,id(caption),ink,
                            x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,plane.call.c_str());
           }
         }

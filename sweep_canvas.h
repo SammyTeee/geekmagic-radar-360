@@ -15,8 +15,34 @@ class SweepCanvas : public esphome::display::Display {
   uint16_t *base=nullptr, *frame=nullptr, *packed=nullptr;
   bool caching=false;
 
+  struct Foreground {
+    int x,y,w,h;
+  };
+  std::vector<Foreground> foreground;
+
  public:
-  void draw_aircraft(int x, int y, bool helicopter, int track, esphome::Color color) {
+  enum class AircraftClass { normal, police, military, special };
+
+  void draw_aircraft(int x, int y, bool helicopter, int track, esphome::Color color, AircraftClass kind) {
+    switch(kind) {
+      case AircraftClass::police:
+        color=esphome::Color(95,180,255);
+        circle(x,y,9,color);
+        break;
+      case AircraftClass::military:
+        color=esphome::Color(225,150,255);
+        line(x,y-11,x+11,y,color);
+        line(x+11,y,x,y+11,color);
+        line(x,y+11,x-11,y,color);
+        line(x-11,y,x,y-11,color);
+        break;
+      case AircraftClass::special:
+        color=esphome::Color(255,225,95);
+        rectangle(x-9,y-9,19,19,color);
+        break;
+      case AircraftClass::normal:
+        break;
+    }
     if (helicopter) {
       // Side profile with a main rotor, tail boom, and skid.
       line(x-5,y-5,x+6,y-5,color);
@@ -40,6 +66,11 @@ class SweepCanvas : public esphome::display::Display {
       triangle(0,3,-3,6,3,6);
     }
   }
+  void draw_airport(int x,int y,esphome::Color color) {
+    filled_rectangle(x-2,y-4,5,9,color);
+    for(int offset : {-2,0,2})
+      draw_pixel_at(x,y+offset,esphome::Color(6,16,23));
+  }
   int get_width_internal() override { return width; }
   int get_height_internal() override { return width; }
   esphome::display::DisplayType get_display_type() override {
@@ -56,7 +87,13 @@ class SweepCanvas : public esphome::display::Display {
     return packed!=nullptr;
   }
   int opacity=256;
-  void begin_cache() { caching=true; }
+  void begin_cache() {
+    caching=true;
+    foreground.clear();
+  }
+  void protect_cached_region(int x,int y,int w,int h) {
+    foreground.push_back({x,y,w,h});
+  }
   void draw_pixel_at(int x,int y,esphome::Color color) override {
     if ((unsigned)x>=width || (unsigned)y>=width) return;
     uint16_t rgb=((color.r&248)<<8)|((color.g&252)<<3)|(color.b>>3);
@@ -102,6 +139,18 @@ class SweepCanvas : public esphome::display::Display {
       auto bounds=last[i];
       bounds.left=std::min(bounds.left,current[i].left);
       bounds.right=std::max(bounds.right,current[i].right);
+      // Restore cached details wherever the animated layer drew over them.
+      const auto &dirty=current[i];
+      for(const auto &region : foreground) {
+        int left=std::max(dirty.left,region.x);
+        int right=std::min(dirty.right,region.x+region.w-1);
+        if(left>right) continue;
+        int bottom=std::min((i+1)*rows,region.y+region.h);
+        for(int y=std::max(i*rows,region.y);y<bottom;y++) {
+          int pos=y*width+left;
+          memcpy(frame+pos,base+pos,2*(right-left+1));
+        }
+      }
       last[i]=current[i];
       current[i]={};
       if(bounds.right<bounds.left) continue;

@@ -54,6 +54,14 @@ inline bool decode(const std::string &body,std::string &data) {
     if(call.empty()) call="UNKNOWN";
     auto kind=field(item,"t");
     if(field(item,"category")=="A7") kind="HELI "+kind;
+    auto flags=cJSON_GetObjectItemCaseSensitive(item,"dbFlags");
+    int db_flags=cJSON_IsNumber(flags) ? flags->valueint : 0;
+    if(call.rfind("UKP",0)==0 && call.size()>3 && call[3]>='0' && call[3]<='9')
+      kind="P:"+kind;
+    else if(db_flags&1)
+      kind="M:"+kind;
+    else if(db_flags&2)
+      kind="S:"+kind;
     double alt=number(item,"alt_baro"), speed=number(item,"gs");
     char row[128], feet[24]="--", knots[24]="--";
     if(std::isfinite(alt)) snprintf(feet,sizeof feet,"%.0f",alt);
@@ -175,6 +183,61 @@ inline bool fetch_photo(Photo &img) {
   img.rgb.resize(img.width*img.height*3);
   return jd_decomp(&decoder,draw_block,0)==JDR_OK;
 }
+// Keep feed text on one line and avoid missing-glyph warnings on the device.
+template<typename Font>
+std::string display_text(const std::string &text,Font *font) {
+  std::string clean;
+  for(size_t i=0;i<text.size() && i<512;) {
+    uint32_t first=static_cast<uint8_t>(text[i]);
+    size_t count=1;
+    uint32_t codepoint=first;
+    if(first>=0xc2 && first<=0xf4) {
+      count=first<0xe0 ? 2 : first<0xf0 ? 3 : 4;
+      codepoint=first & (0x7f >> count);
+    }
+    bool valid=first<0x80 || (count>1 && i+count<=text.size());
+    for(size_t j=1;valid && j<count;j++) {
+      auto byte=static_cast<uint8_t>(text[i+j]);
+      valid=(byte&0xc0)==0x80;
+      codepoint=(codepoint<<6)|(byte&0x3f);
+    }
+    if(count>1 && (codepoint<(count==2 ? 0x80u : count==3 ? 0x800u : 0x10000u) ||
+                   codepoint>0x10ffff || (codepoint>=0xd800 && codepoint<=0xdfff)))
+      valid=false;
+    if(valid && (codepoint<=0x20 || codepoint==0x7f || codepoint==0xa0)) {
+      if(!clean.empty() && clean.back()!=' ') clean+=' ';
+    } else if(valid && font->find_glyph(codepoint)) {
+      clean.append(text,i,count);
+    } else {
+      clean+='?';
+    }
+    i+=valid ? count : 1;
+  }
+  if(!clean.empty() && clean.back()==' ') clean.pop_back();
+  return clean;
+}
+
+template<typename Canvas,typename Font>
+void detail_line(Canvas &canvas,int y,int max_width,Font *font,esphome::Color color,
+                 const std::string &text) {
+  using esphome::display::TextAlign;
+  auto line=display_text(text,font);
+  auto width=[&](const std::string &value) {
+    int left,top,w,h;
+    canvas.get_text_bounds(180,y,value.c_str(),font,TextAlign::CENTER,&left,&top,&w,&h);
+    return w;
+  };
+  if(width(line)>max_width) {
+    do {
+      size_t end=line.size()-1;
+      while(end && (static_cast<uint8_t>(line[end])&0xc0)==0x80) --end;
+      line.resize(end);
+    } while(!line.empty() && width(line+"...")>max_width);
+    line+="...";
+  }
+  canvas.print(180,y,font,color,TextAlign::CENTER,line.c_str());
+}
+
 enum class PhotoState { pending, absent, visible };
 template<typename Canvas,typename Font>
 PhotoState show_photo(Canvas &canvas,const std::string &hex, const std::string &call, Font *font) {
@@ -183,30 +246,17 @@ PhotoState show_photo(Canvas &canvas,const std::string &hex, const std::string &
   selected_call=call;
   bool has_route=!call.empty() && route_call==call && (!route.from.empty() || !route.to.empty());
   if(has_route) {
-    using esphome::display::TextAlign;
-    canvas.filled_rectangle(42,209,276,34,esphome::Color(6,16,23));
-    auto draw_airport=[&](int y, const char *prefix, const std::string &name) {
-      std::string line=prefix+(name.empty()?std::string("Unknown"):name);
-      int left,top,width,height;
-      canvas.get_text_bounds(180,y,line.c_str(),font,TextAlign::CENTER,&left,&top,&width,&height);
-      if(width>268) {
-        do {
-          size_t end=line.size()-1;
-          while(end && (static_cast<unsigned char>(line[end])&0xc0)==0x80) --end;
-          line.resize(end);
-          auto shortened=line+"...";
-          canvas.get_text_bounds(180,y,shortened.c_str(),font,TextAlign::CENTER,&left,&top,&width,&height);
-        } while(width>268 && !line.empty());
-        line+="...";
-      }
-      canvas.print(180,y,font,esphome::Color(100,240,215),TextAlign::CENTER,line.c_str());
-    };
-    draw_airport(217,"From ",route.from);
-    draw_airport(234,"To ",route.to);
+    canvas.filled_rectangle(42,201,276,41,esphome::Color(6,16,23));
+    canvas.protect_cached_region(42,201,276,41);
+    detail_line(canvas,211,260,font,esphome::Color(100,240,215),
+                "From "+(route.from.empty()?std::string("Unknown"):route.from));
+    detail_line(canvas,231,260,font,esphome::Color(100,240,215),
+                "To "+(route.to.empty()?std::string("Unknown"):route.to));
   }
   if(!call.empty()) photo_status=call+" / "+(hex.empty()?"No ID":photo.hex!=hex?"Checking":photo.rgb.empty()?"No image":"Drawn")+(has_route?" / "+route.from+" to "+route.to:"");
   if(!hex.empty() && loading_hex==hex) {
     canvas.filled_rectangle(107,118,146,24,esphome::Color(6,16,23));
+    canvas.protect_cached_region(107,118,146,24);
     canvas.print(180,130,font,esphome::Color(230,245,255),esphome::display::TextAlign::CENTER,"Loading photo...");
     return PhotoState::pending;
   }
@@ -220,8 +270,11 @@ PhotoState show_photo(Canvas &canvas,const std::string &hex, const std::string &
     for(int x=0;x<photo.width;x++,pixel+=3)
       canvas.draw_pixel_at(left+x,top+y,esphome::Color(pixel[0],pixel[1],pixel[2]));
   }
-  auto label="Airport-Data / "+photo.credit.substr(0,20);
-  canvas.print(180,187,font,esphome::Color(230,245,255),esphome::display::TextAlign::CENTER,label.c_str());
+  canvas.protect_cached_region(left-1,top-1,photo.width+2,photo.height+2);
+  canvas.filled_rectangle(42,176,276,23,esphome::Color(6,16,23));
+  canvas.protect_cached_region(42,176,276,23);
+  detail_line(canvas,187,260,font,esphome::Color(230,245,255),
+              photo.credit.empty()?"Airport-Data":"Airport-Data / "+photo.credit);
   return PhotoState::visible;
 }
 inline void (*background)()=nullptr;

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <esp_heap_caps.h>
 #include "flight_feed.h"
+#include "airports.h"
 
 namespace tiles {
 // The network task owns the cache. A completed tile is immutable until reboot.
@@ -40,6 +41,43 @@ inline bool download(Tile &tile) {
   else heap_caps_free(output);
   return ok;
 }
+template<typename Canvas,typename Font>
+void draw_airports(Canvas &canvas,float km,Font *font,esphome::Color color) {
+  using esphome::display::TextAlign;
+  constexpr double radians=0.0174532925199433;
+  constexpr double earth_km=6378.137;
+  double lat=flights::latitude*radians;
+  double cos_lat=cos(lat);
+  double center_y=asinh(tan(lat));
+  double pixels_per_radian=177*earth_km*cos_lat/km;
+  int32_t min_lat=floor((flights::latitude-km/(earth_km*radians))*100000);
+  int32_t max_lat=ceil((flights::latitude+km/(earth_km*radians))*100000);
+  auto end=std::end(airports::records);
+  auto first=std::lower_bound(std::begin(airports::records),end,min_lat,
+      [](const airports::Airport &airport,int32_t limit) { return airport.latitude<limit; });
+  std::pair<int,int> labels[12];
+  size_t count=0;
+  for(auto airport=first;airport!=end && airport->latitude<=max_lat;++airport) {
+    double airport_lat=airport->latitude*0.00001*radians;
+    double lon_delta=std::remainder(airport->longitude*0.00001-flights::longitude,360.0);
+    int x=lround(lon_delta*radians*pixels_per_radian);
+    int y=lround((center_y-asinh(tan(airport_lat)))*pixels_per_radian);
+    if(std::abs(x)>168 || std::abs(y)>168 || x*x+y*y>168*168) continue;
+    // Keep the tile credit readable at the top of the map.
+    if(y>=-151 && y<=-132 && std::abs(x)<105) continue;
+    canvas.draw_airport(180+x,180+y,color);
+    if(km>=40 || !airport->code[0] || count==12) continue;
+    int label_y=y+(y>80 ? -12 : 12);
+    if(x*x+label_y*label_y>149*149 || (label_y>=-151 && label_y<=-132 && std::abs(x)<105)) continue;
+    auto overlaps=[&](const std::pair<int,int> &label) {
+      return std::abs(x-label.first)<42 && std::abs(label_y-label.second)<17;
+    };
+    if(std::any_of(labels,labels+count,overlaps)) continue;
+    labels[count++]={x,label_y};
+    canvas.print(180+x,180+label_y,font,color,TextAlign::CENTER,airport->code);
+  }
+}
+
 inline void update() {
   int slot=requested.load();
   if(slot<0 || slot>=12 || layers[slot].load()) return;

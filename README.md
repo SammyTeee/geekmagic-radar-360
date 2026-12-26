@@ -24,7 +24,7 @@ Hold the rear button for about one second and release to see the current IP addr
 
 **Aircraft selection radius** sets the button search to 25 or 50 km. **Radar radius** controls the local map independently. The button cycles through up to 12 of the closest aircraft. The device requests a thumbnail from [Airport-Data](https://airport-data.com/api/doc/) using the selected aircraft's Mode-S code. A photo depends on availability and JPEG compatibility. The details remain usable without a match.
 
-The download shows a north-up range grid while it fetches OpenStreetMap tiles over Wi-Fi for the selected radius. The grid stays usable if tiles are unavailable. Loaded maps stay in RAM until reboot. It runs straight from the radar over Wi-Fi. The release source is `download.yaml`. The optional build below embeds the maps so they work offline and draws place names with the same native font as callsigns. The precompiled release uses the place names printed on its downloadable map tiles.
+The download shows a north-up range grid while it fetches OpenStreetMap tiles over Wi-Fi for the selected radius. The grid stays usable if tiles are unavailable. Loaded maps stay in RAM until reboot. It runs straight from the radar over Wi-Fi. The release source is `download.yaml`. The optional build below embeds the maps so they work offline and draws place names with the same native font as callsigns. The downloadable build marks medium and large airports and small airports with scheduled service using [OurAirports open data](https://ourairports.com/data/). At closer zooms, airport codes appear beside the amber runway symbols.
 
 ## Optional street-map build on Windows
 
@@ -62,7 +62,7 @@ Open http://radar21en.local/ or the IP address shown by your router. Future uplo
 
 The map faces north. Choose a radius from 0.5 to 50 km under Radar radius. Above 25 km the aircraft feed automatically expands to 50 km. Two rings mark half and full range. The aircraft selection radius defaults to 25 km, can be extended to 50 km, and lists up to 12 nearby airborne aircraft with fresh positions. A live feed can have zero aircraft within the map.
 
-Short presses cycle through aircraft. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. Photos have a one-pixel border and stay up for ten seconds from first display. A pending lookup can keep details open for up to 45 seconds.
+Short presses cycle through aircraft. A blue circle marks UK police callsigns, a purple diamond marks aircraft the feed flags as military, and a yellow square marks other aircraft flagged as interesting. The amber bearing line points from the centre to the selection. An arrow at the edge means the aircraft is beyond the displayed radius. Photos have a one-pixel border and stay up for ten seconds from first display. A pending lookup can keep details open for up to 45 seconds.
 
 The current source builds show departure and arrival airport names when a callsign has a route match. Aircraft icons follow the reported ground track and use ground speed to estimate motion for up to ten seconds after each update. The offline map marks airports and airfields with runway symbols. At 40 and 50 km, the symbols appear without airport names. Regenerate the map with `configure.py` to pick up these markers.
 
