@@ -17,6 +17,13 @@ esphome firmware for the geekmagic rd03, a 360 × 360 round flight radar.
 - staggered 15–20 second feed polling and backoff on http 429 when multiple radars share a connection.
 - optional source build with offline street maps and a connected computer's cpu, gpu, and memory stats.
 
+## examples
+
+| aircraft details on the rd03 | offline street-map layer |
+| --- | --- |
+| <img src="docs/images/aircraft-detail.jpg" width="280" alt="rd03 showing an aircraft photo, route, callsign, and flight stats"> | <img src="docs/images/offline-map.png" width="280" alt="circular dark street-map layer for the rd03"> |
+| photo from an earlier firmware version | example map for the optional offline build |
+
 ## rear-button controls
 
 | press | action |
