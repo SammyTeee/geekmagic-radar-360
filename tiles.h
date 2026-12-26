@@ -74,12 +74,16 @@ void draw_airports(Canvas &canvas,float km,Font *font,esphome::Color color) {
     y+=180;
     if(Bounds{x-3,y-5,x+3,y+5}.overlaps(map_credit)) continue;
     canvas.draw_airport(x,y,color);
-    if(km<40) markers.push_back({x,y,airport->code});
+    markers.push_back({x,y,airport->code});
   }
 
-  // Prefer shorter airport codes when several airfields share a small area.
-  std::stable_sort(markers.begin(),markers.end(),[](const Marker &a,const Marker &b) {
-    return (strlen(a.code)==3)>(strlen(b.code)==3);
+  // Prefer short airport codes, then airports closest to the radar centre.
+  auto placement_priority=[](const Marker &marker) {
+    int x=marker.x-180, y=marker.y-180;
+    return std::pair{strlen(marker.code)!=3,x*x+y*y};
+  };
+  std::stable_sort(markers.begin(),markers.end(),[&](const Marker &a,const Marker &b) {
+    return placement_priority(a)<placement_priority(b);
   });
   std::vector<Bounds> labels;
   for(const auto &marker : markers) {

@@ -543,10 +543,7 @@ display:
               int x=180+lroundf(place.x*180/km), y=180+lroundf(place.y*180/km);
               if((x-180)*(x-180)+(y-180)*(y-180)>168*168) continue;
               Color label_color=place.airport ? amber : Color(160,184,189);
-              if(place.airport) {
-                canvas.draw_airport(x,y,label_color);
-                if(km>=40) continue;
-              }
+              if(place.airport) canvas.draw_airport(x,y,label_color);
               if(count==12) continue;
               // Place edge labels toward the centre so the full name fits.
               auto align=y>260 ? TextAlign::BOTTOM_CENTER : TextAlign::TOP_CENTER;
