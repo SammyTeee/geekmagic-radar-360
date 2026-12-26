@@ -11,6 +11,8 @@ substitutions:
   # Keep "radar21en" for the FIRST upload through the stock firmware's /api/ota (it checks this).
   name: radar21en
   radar_timezone: Europe/London
+  radar_font: "C:/Windows/Fonts/arial.ttf"
+  radar_bold_font: "C:/Windows/Fonts/arialbd.ttf"
 
 esphome:
   name: ${name}
@@ -230,13 +232,13 @@ image:
     type: RGB565
 
 font:
-  - file: C:/Windows/Fonts/arial.ttf
+  - file: "${radar_font}"
     id: caption
     size: 13
-  - file: "C:/Windows/Fonts/arial.ttf"
+  - file: "${radar_font}"
     id: small
     size: 18
-  - file: "C:/Windows/Fonts/arialbd.ttf"
+  - file: "${radar_bold_font}"
     id: large
     size: 32
 
