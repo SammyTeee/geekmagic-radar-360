@@ -344,10 +344,10 @@ PhotoState show_photo(Canvas &canvas,const std::string &hex, const std::string &
       canvas.draw_pixel_at(left+x,top+y,esphome::Color(pixel[0],pixel[1],pixel[2]));
   }
   canvas.protect_cached_region(left-1,top-1,photo.width+2,photo.height+2);
-  canvas.filled_rectangle(42,176,276,23,esphome::Color(6,16,23));
-  canvas.protect_cached_region(42,176,276,23);
-  detail_line(canvas,187,260,font,esphome::Color(230,245,255),
-              photo.credit.empty()?"Airport-Data":"Airport-Data / "+photo.credit);
+  if(!call.empty()) {
+    photo_status+=" / Airport-Data";
+    if(!photo.credit.empty()) photo_status+=" / "+photo.credit;
+  }
   return PhotoState::visible;
 }
 inline void (*background)()=nullptr;

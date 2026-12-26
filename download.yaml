@@ -457,7 +457,7 @@ display:
               int light=255-map[y*360+x];
               canvas.draw_pixel_at(x,y,palette.map_pixel(light));
             }
-            canvas.print(180,39,id(caption),palette.ink,TextAlign::CENTER,"(c) OpenStreetMap contributors");
+            // canvas.print(180,39,id(caption),palette.ink,TextAlign::CENTER,"(c) OpenStreetMap contributors");
           }
           if(id(range_rings).state) for(int r : {89,177}) canvas.circle(180,180,r,palette.grid);
           canvas.line(3,180,357,180,palette.grid); canvas.line(180,3,180,357,palette.grid);
