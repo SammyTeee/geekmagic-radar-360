@@ -49,6 +49,10 @@ open the radar's web panel, select the new `.ota.bin` under **update**, and wait
 
 open **double-click zoom levels** in the radar web panel. all levels are enabled by default. turn off any levels you want to skip. the radar remembers these switches after a restart, and you can still pick any level from **radar radius**. if all levels are disabled, double-click leaves the radius where it is.
 
+### weather face
+
+triple-click the device button or toggle **Weather face** under **Display**. the dial shows temperature in °C, wind and gusts in mph, and an arrow on the compass rim showing where the wind comes from. weather data comes from [Open-Meteo](https://open-meteo.com/). the radar requests current conditions while the face is open, using the saved location rounded to two decimal places.
+
 ### build the optional offline firmware
 
 on windows with python 3.11, git, and the standard arial fonts:

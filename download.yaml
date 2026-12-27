@@ -20,7 +20,7 @@ substitutions:
 esphome:
   name: ${name}
   compile_process_limit: 2
-  includes: [sweep_canvas.h, flight_feed.h, clock_face.h, airports.h, tiles.h]
+  includes: [sweep_canvas.h, flight_feed.h, clock_face.h, airports.h, tiles.h, weather_face.h]
   libraries: ["pngle@1.1.0"]
 
 esp32:
@@ -150,6 +150,16 @@ button:
 
 switch:
   - platform: template
+    name: Weather face
+    id: weather_switch
+    web_server: {sorting_group_id: screen_group}
+    lambda: return weather_face::visible.load();
+    turn_on_action:
+      - lambda: weather_face::visible.store(true);
+    turn_off_action:
+      - lambda: weather_face::visible.store(false);
+
+  - platform: template
     id: clock_switch
     name: Clock face
     web_server: {sorting_group_id: screen_group}
@@ -207,6 +217,10 @@ text_sensor:
     name: Flight feed
     update_interval: never
 font:
+  - file: "${radar_bold_font}"
+    id: weather_temperature
+    size: 64
+    glyphs: "0123456789-°"
   - file: "${radar_font}"
     id: caption
     size: 13
@@ -251,10 +265,15 @@ interval:
             char url[160];
             snprintf(url,sizeof url,"https://opendata.adsb.fi/api/v3/lat/%.6f/lon/%.6f/dist/15",lat,lon);
             flights::endpoint=url;
-            flights::background=tiles::update;
+            bool use_tiles=true;
             #ifdef RADAR_NATIVE_PLACES
-            if(native_places::in_area()) flights::background=nullptr;
+            use_tiles=!native_places::in_area();
             #endif
+            weather_face::use_live_tiles=use_tiles;
+            flights::background=[] {
+              weather_face::update();
+              if(weather_face::use_live_tiles) tiles::update();
+            };
             id(configured)=true;
             started=xTaskCreatePinnedToCore(flights::run,"flight_poll",12288,nullptr,1,nullptr,0)==pdPASS;
           }
@@ -279,7 +298,13 @@ script:
     then:
       - delay: 330ms
       - lambda: |-
-          if(id(tap_count)==4) {
+          if(id(tap_count)==3) {
+            const bool show=!weather_face::visible.load();
+            weather_face::visible.store(show);
+            id(weather_switch).publish_state(show);
+          } else if(weather_face::visible.load()) {
+            // Weather has no single- or double-click controls.
+          } else if(id(tap_count)==4) {
             id(clock_face)=!id(clock_face);
             id(clock_switch).publish_state(id(clock_face));
           } else if(id(clock_face)) {
@@ -418,6 +443,19 @@ display:
         return;
       }
       static bool was_clock=false;
+      static bool was_weather=false;
+      if(weather_face::visible.load()) {
+        canvas.reset_flyby();
+        const auto &weather_palette=SweepCanvas::map_palette(
+          id(map_theme).active_index().value_or(0),id(radar_sun));
+        weather_face::draw(it,canvas,id(weather_temperature),id(small),weather_palette,
+                           !was_weather || setup_screen);
+        was_weather=true;
+        setup_screen=false;
+        return;
+      }
+      if(was_weather) setup_screen=true;
+      was_weather=false;
       if (id(clock_face)) {
         canvas.reset_flyby();
         draw_radar_clock(it,canvas,id(large),id(small),!was_clock || setup_screen);
@@ -477,7 +515,7 @@ display:
           canvas.begin_cache();
           canvas.fill(palette.background);
           #ifdef RADAR_NATIVE_PLACES
-          if(!flights::background) native_places::background(canvas,palette,km);
+          if(!weather_face::use_live_tiles) native_places::background(canvas,palette,km);
           else
           #endif
           if(auto *map=tiles::layers[slot].load()) {
@@ -621,7 +659,7 @@ display:
                              tracking,id(detail_index)>=0,now);
         canvas.draw_flyby(flight_font,palette,now);
         #ifdef RADAR_NATIVE_PLACES
-        if(!flights::background)
+        if(!weather_face::use_live_tiles)
           native_places::draw(canvas,id(caption),palette.ink,markers.empty()?12:6);
         #endif
         canvas.flush(it);
