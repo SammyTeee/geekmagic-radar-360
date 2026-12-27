@@ -20,8 +20,59 @@ class SweepCanvas : public esphome::display::Display {
     int x,y,w,h;
   };
   std::vector<Foreground> foreground;
+  struct LabelBounds { int left, top, right, bottom; };
+  std::vector<LabelBounds> cached_labels, frame_labels;
+
+  static bool overlaps(const LabelBounds &a,const LabelBounds &b) {
+    return a.left<=b.right && b.left<=a.right && a.top<=b.bottom && b.top<=a.bottom;
+  }
 
  public:
+  void reserve_marker(int x,int y) {
+    frame_labels.push_back({x-9,y-9,x+9,y+9});
+  }
+
+  template<typename Font>
+  bool reserve_label(int x,int y,Font *font,esphome::display::TextAlign align,const char *text) {
+    int left,top,w,h;
+    get_text_bounds(x,y,text,font,align,&left,&top,&w,&h);
+    LabelBounds box{left-4,top-2,left+w+4,top+h+2};
+    int edge_x=std::max(abs(box.left-180),abs(box.right-180));
+    int edge_y=std::max(abs(box.top-180),abs(box.bottom-180));
+    if(edge_x*edge_x+edge_y*edge_y>172*172) return false;
+    auto &labels=caching ? cached_labels : frame_labels;
+    for(const auto &used : labels)
+      if(overlaps(box,used)) return false;
+    for(const auto &region : foreground)
+      if(overlaps(box,{region.x,region.y,region.x+region.w-1,region.y+region.h-1})) return false;
+    labels.push_back(box);
+    return true;
+  }
+
+  template<typename Font>
+  bool draw_label(int x,int y,Font *font,esphome::Color color,
+                  esphome::display::TextAlign align,const char *text) {
+    if(!reserve_label(x,y,font,align,text)) return false;
+    print(x,y,font,color,align,text);
+    return true;
+  }
+
+  template<typename Font>
+  void draw_callsign(int x,int y,Font *font,esphome::Color color,const char *text) {
+    using esphome::display::TextAlign;
+    const int side=x>228 ? -1 : 1;
+    const auto preferred=side>0 ? TextAlign::CENTER_LEFT : TextAlign::CENTER_RIGHT;
+    const auto opposite=side>0 ? TextAlign::CENTER_RIGHT : TextAlign::CENTER_LEFT;
+    if(draw_label(x+13*side,y,font,color,preferred,text)) return;
+    if(draw_label(x-13*side,y,font,color,opposite,text)) return;
+    if(draw_label(x,y-12,font,color,TextAlign::BOTTOM_CENTER,text)) return;
+    if(draw_label(x,y+12,font,color,TextAlign::TOP_CENTER,text)) return;
+    for(int offset : {-16,16}) {
+      if(draw_label(x+13*side,y+offset,font,color,preferred,text)) return;
+      if(draw_label(x-13*side,y+offset,font,color,opposite,text)) return;
+    }
+  }
+
   enum class AircraftClass { normal, police, military, special };
 
   struct AircraftMarker {
@@ -42,7 +93,7 @@ class SweepCanvas : public esphome::display::Display {
   };
 
   static const MapPalette &map_palette(size_t mode,esphome::sun::Sun *sun) {
-    static const MapPalette day{true,{236,243,240},{20,39,57},{0,105,100},
+    static const MapPalette day{true,{236,243,240},{0,0,0},{0,105,100},
                                 {139,71,0},{120,149,156},{47,66,73},{15,120,63}};
     static const MapPalette night{false,{6,16,23},{220,235,242},{58,216,187},
                                   {255,174,75},{38,64,75},{160,184,189},{65,255,120}};
@@ -169,8 +220,10 @@ class SweepCanvas : public esphome::display::Display {
     using esphome::display::TextAlign;
     int label_y=y+31, left,top,w,h;
     get_text_bounds(x,label_y,flyby_aircraft.call.c_str(),font,TextAlign::CENTER,&left,&top,&w,&h);
-    filled_rectangle(left-4,top-1,w+8,h+2,palette.background);
-    print(x,label_y,font,palette.ink,TextAlign::CENTER,flyby_aircraft.call.c_str());
+    if(reserve_label(x,label_y,font,TextAlign::CENTER,flyby_aircraft.call.c_str())) {
+      filled_rectangle(left-4,top-1,w+8,h+2,palette.background);
+      print(x,label_y,font,palette.ink,TextAlign::CENTER,flyby_aircraft.call.c_str());
+    }
     opacity=256;
   }
 
@@ -198,6 +251,7 @@ class SweepCanvas : public esphome::display::Display {
   void begin_cache() {
     caching=true;
     foreground.clear();
+    cached_labels.clear();
   }
   void protect_cached_region(int x,int y,int w,int h) {
     foreground.push_back({x,y,w,h});
@@ -238,6 +292,7 @@ class SweepCanvas : public esphome::display::Display {
 
   void begin_frame(bool rebuild) {
     caching=false;
+    frame_labels=cached_labels;
     for(int i=0;i<count;i++) {
       if(rebuild) last[i]={0,width-1};
       const auto &s=last[i];

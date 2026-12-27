@@ -45,6 +45,10 @@ based on [scott bambrick's rd03 work](https://github.com/scottbambrick/esphome-g
 
 open the radar's web panel, select the new `.ota.bin` under **update**, and wait for the device to restart. existing installations can keep their saved location, wi-fi credentials, and settings.
 
+### choose which zoom levels double-click visits
+
+open **double-click zoom levels** in the radar web panel. all levels are enabled by default. turn off any levels you want to skip. the radar remembers these switches after a restart, and you can still pick any level from **radar radius**. if all levels are disabled, double-click leaves the radius where it is.
+
 ### build the optional offline firmware
 
 on windows with python 3.11, git, and the standard arial fonts:
@@ -59,6 +63,17 @@ py -3.11 -m venv .venv
 ```
 
 `configure.py` asks for wi-fi details and the map centre. keep `secrets.yaml` and the resulting personal firmware private. the downloadable release is built from `download.yaml` and is configured on the device.
+
+### build native map labels with on-device setup
+
+after generating your local maps with `configure.py`, run:
+
+```powershell
+.\.venv\Scripts\python.exe tools/prepare_device_map.py .
+.\.venv\Scripts\python.exe -m esphome compile device-map.yaml
+```
+
+this build uses the device's web setup and draws town names from font glyphs in both themes when the configured location is near the packaged map centre. it uses downloaded tiles outside that area. keep the generated map header and firmware private because they contain the map centre and surrounding map data.
 
 ## make it your own
 

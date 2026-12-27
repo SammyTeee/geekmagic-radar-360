@@ -1,0 +1,5 @@
+# First run tools/prepare_device_map.py with the directory containing your map assets.
+packages:
+  device: !include download.yaml
+esphome:
+  includes: [.esphome/native-map-data.h, native_places.h]

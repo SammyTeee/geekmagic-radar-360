@@ -7,6 +7,9 @@
 #   DC        GPIO13        Panel TE   GPIO15 (panel output, optional)
 #   RST       GPIO8         CS         tied low on the board (no pin)
 
+packages:
+  zoom_cycle: !include zoom-cycle.yaml
+
 substitutions:
   # Keep "radar21en" for the FIRST upload through the stock firmware's /api/ota (it checks this).
   name: radar21en
@@ -69,6 +72,7 @@ web_server:
   local: true
   sorting_groups:
     - {id: layers_group, name: Map layers, sorting_weight: 10}
+    - {id: zoom_cycle_group, name: Double-click zoom levels, sorting_weight: 15}
     - {id: sweep_group, name: Radar sweep, sorting_weight: 20}
     - {id: screen_group, name: Display, sorting_weight: 30}
     - {id: aircraft_group, name: Aircraft, sorting_weight: 40}
@@ -206,6 +210,10 @@ font:
     id: caption
     size: 13
     glyphsets: [GF_Latin_Core]
+  - file: "${radar_bold_font}"
+    id: day_caption
+    size: 13
+    glyphsets: [GF_Latin_Core]
   - file: "${radar_font}"
     id: small
     size: 18
@@ -243,6 +251,9 @@ interval:
             snprintf(url,sizeof url,"https://opendata.adsb.fi/api/v3/lat/%.6f/lon/%.6f/dist/15",lat,lon);
             flights::endpoint=url;
             flights::background=tiles::update;
+            #ifdef RADAR_NATIVE_PLACES
+            if(native_places::in_area()) flights::background=nullptr;
+            #endif
             id(configured)=true;
             started=xTaskCreatePinnedToCore(flights::run,"flight_poll",12288,nullptr,1,nullptr,0)==pdPASS;
           }
@@ -274,7 +285,14 @@ script:
             // Keep the radar selection while the clock is open.
           } else if(id(tap_count)==2) {
             id(detail_index)=-1;
-            id(radius).make_call().select_next(true).perform();
+            const bool enabled[]={id(cycle_0_5km).state,id(cycle_1km).state,id(cycle_1_67km).state,id(cycle_2_5km).state,id(cycle_5km).state,id(cycle_10km).state,id(cycle_15km).state,id(cycle_20km).state,id(cycle_25km).state,id(cycle_30km).state,id(cycle_40km).state,id(cycle_50km).state};
+            const auto active=id(radius).active_index();
+            for(size_t step=0;step<std::size(enabled);++step) {
+              size_t candidate=active ? (*active+step+1)%std::size(enabled) : step;
+              if(!enabled[candidate]) continue;
+              id(radius).make_call().set_index(candidate).perform();
+              break;
+            }
           } else if(id(tap_count)==1) {
             int n=id(traffic).empty()?1:1+std::count(id(traffic).begin(),id(traffic).end(),';');
             id(detail_index)=(id(detail_index)+1)%n;
@@ -425,6 +443,7 @@ display:
       last_photo=photo_id;
 
       const auto &palette=SweepCanvas::map_palette(id(map_theme).active_index().value_or(0),id(radar_sun));
+      auto *flight_font=id(day_caption);
       float km=strtof(id(radius).current_option().c_str(),nullptr);
       if (!(km>=0.5f && km<=50.0f)) km=25.0f;
       if (km==1.67f) km=5.0f/3;
@@ -456,10 +475,21 @@ display:
           markers.clear();
           canvas.begin_cache();
           canvas.fill(palette.background);
+          #ifdef RADAR_NATIVE_PLACES
+          if(!flights::background) native_places::background(canvas,palette,km);
+          else
+          #endif
           if(auto *map=tiles::layers[slot].load()) {
             for(int y=0;y<360;y++) for(int x=0;x<360;x++) {
               int light=255-map[y*360+x];
-              canvas.draw_pixel_at(x,y,palette.map_pixel(light));
+              // Town names are baked into raster tiles. Deepen the dark strokes
+              // while keeping pale land and water in the existing Day palette.
+              Color pixel=palette.map_pixel(light);
+              if(palette.day && light>128) {
+                int remaining=std::max(0,224-light);
+                pixel=Color(pixel.r*remaining/96,pixel.g*remaining/96,pixel.b*remaining/96);
+              }
+              canvas.draw_pixel_at(x,y,pixel);
             }
             // canvas.print(180,39,id(caption),palette.ink,TextAlign::CENTER,"(c) OpenStreetMap contributors");
           }
@@ -519,6 +549,7 @@ display:
           }
           if(!tracking) {
             canvas.filled_rectangle(84,303,192,28,Color(6,16,23));
+            canvas.protect_cached_region(84,303,192,28);
             canvas.print(180,317,id(small),ink,TextAlign::CENTER,"Flight feed offline");
           }
           if(id(detail_index)>=0) {
@@ -565,8 +596,8 @@ display:
           if(distance<=177) {
             canvas.draw_aircraft(180+x,180+y,plane.helicopter,plane.track,plane.selected?palette.airport:palette.aircraft,plane.kind,palette.day);
             if(id(flight_labels).state)
-              canvas.print(180+x+(x>48?-13:13),180+y,id(caption),palette.ink,
-                           x>48?TextAlign::CENTER_RIGHT:TextAlign::CENTER_LEFT,plane.call.c_str());
+              canvas.draw_callsign(180+x,180+y,flight_font,palette.ink,plane.call.c_str());
+            canvas.reserve_marker(180+x,180+y);
           }
         }
         canvas.filled_circle(180,180,3,palette.ink);
@@ -582,12 +613,16 @@ display:
         uint32_t age=now-label_start;
         if(tracking && age<5750) {
           canvas.opacity=age<5000 ? 256 : (5750-age)*256/750;
-          canvas.print(180,317,id(small),palette.ink,TextAlign::CENTER,label.c_str());
+          canvas.draw_label(180,317,id(small),palette.ink,TextAlign::CENTER,label.c_str());
           canvas.opacity=256;
         }
         canvas.update_flyby(markers,scale,zoom,id(flight_stamp),id(flyby_mode).active_index().value_or(1),
                              tracking,id(detail_index)>=0,now);
-        canvas.draw_flyby(id(caption),palette,now);
+        canvas.draw_flyby(flight_font,palette,now);
+        #ifdef RADAR_NATIVE_PLACES
+        if(!flights::background)
+          native_places::draw(canvas,id(caption),palette.ink,markers.empty()?12:6);
+        #endif
         canvas.flush(it);
         return;
       }

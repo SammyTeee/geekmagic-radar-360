@@ -1,0 +1,73 @@
+switch:
+  - platform: template
+    name: "0.5 km"
+    id: cycle_0_5km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 0}
+  - platform: template
+    name: "1 km"
+    id: cycle_1km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 1}
+  - platform: template
+    name: "1.67 km"
+    id: cycle_1_67km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 2}
+  - platform: template
+    name: "2.5 km"
+    id: cycle_2_5km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 3}
+  - platform: template
+    name: "5 km"
+    id: cycle_5km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 4}
+  - platform: template
+    name: "10 km"
+    id: cycle_10km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 5}
+  - platform: template
+    name: "15 km"
+    id: cycle_15km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 6}
+  - platform: template
+    name: "20 km"
+    id: cycle_20km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 7}
+  - platform: template
+    name: "25 km"
+    id: cycle_25km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 8}
+  - platform: template
+    name: "30 km"
+    id: cycle_30km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 9}
+  - platform: template
+    name: "40 km"
+    id: cycle_40km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 10}
+  - platform: template
+    name: "50 km"
+    id: cycle_50km
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: zoom_cycle_group, sorting_weight: 11}
