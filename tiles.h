@@ -64,6 +64,7 @@ void draw_airports(Canvas &canvas,float km,Font *font,esphome::Color color,espho
   };
   std::vector<Marker> markers;
   const Bounds map_credit{75,29,285,49};
+  const Bounds zoom_label{76,298,284,322};
   for(auto airport=first;airport!=end && airport->latitude<=max_lat;++airport) {
     double airport_lat=airport->latitude*0.00001*radians;
     double lon_delta=std::remainder(airport->longitude*0.00001-flights::longitude,360.0);
@@ -104,7 +105,7 @@ void draw_airports(Canvas &canvas,float km,Font *font,esphome::Color color,espho
       Bounds box{l-2,t-1,l+w+2,t+h+1};
       int edge_x=std::max(std::abs(box.l-180),std::abs(box.r-180));
       int edge_y=std::max(std::abs(box.t-180),std::abs(box.b-180));
-      if(edge_x*edge_x+edge_y*edge_y>174*174 || box.overlaps(map_credit)) continue;
+      if(edge_x*edge_x+edge_y*edge_y>174*174 || box.overlaps(map_credit) || box.overlaps(zoom_label)) continue;
       if(std::any_of(labels.begin(),labels.end(),[&](const Bounds &other) {
         return box.overlaps(other);
       })) continue;

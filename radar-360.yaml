@@ -92,7 +92,8 @@ sun:
 web_server:
   port: 80
   version: 3
-  local: true
+  js_url: ""
+  js_include: radar-web.js
   sorting_groups:
     - {id: zoom_cycle_group, name: Double-click zoom levels, sorting_weight: 15}
     - {id: layers_group, name: Map layers, sorting_weight: 10}
@@ -686,6 +687,21 @@ display:
             canvas.glow_pixel(180+lroundf(r*dx),180+lroundf(r*dy),light,palette.day);
         }
         canvas.line(180,180,180+lroundf(177*cosf(sweep)),180+lroundf(177*sinf(sweep)),palette.sweep);
+        static int label_zoom=-1;
+        static uint32_t label_start=0;
+        static std::string label;
+        uint32_t now=millis();
+        if(!tracking || zoom!=label_zoom) {
+          label_zoom=tracking ? zoom : -1;
+          label_start=now;
+          if(tracking) label=id(radius).current_option().str()+" / North up";
+        }
+        uint32_t age=now-label_start;
+        if(tracking && age<5750) {
+          canvas.opacity=age<5000 ? 256 : (5750-age)*256/750;
+          canvas.draw_label(180,310,id(small),palette.ink,TextAlign::CENTER,label.c_str());
+          canvas.opacity=256;
+        }
         float travel_seconds=std::min<uint32_t>(millis()-id(flight_stamp),20000)/1000.0f;
         for(const auto &plane : markers) {
           float heading=plane.track*0.01745329252f;
@@ -711,21 +727,6 @@ display:
           }
         }
         canvas.filled_circle(180,180,3,palette.ink);
-        static int label_zoom=-1;
-        static uint32_t label_start=0;
-        static std::string label;
-        uint32_t now=millis();
-        if(!tracking || zoom!=label_zoom) {
-          label_zoom=tracking ? zoom : -1;
-          label_start=now;
-          if(tracking) label=id(radius).current_option().str()+" / North up";
-        }
-        uint32_t age=now-label_start;
-        if(tracking && age<5750) {
-          canvas.opacity=age<5000 ? 256 : (5750-age)*256/750;
-          canvas.draw_label(180,317,id(small),palette.ink,TextAlign::CENTER,label.c_str());
-          canvas.opacity=256;
-        }
         canvas.update_flyby(markers,scale,zoom,id(flight_stamp),id(flyby_mode).active_index().value_or(1),
                              tracking,id(detail_index)>=0,now);
         canvas.draw_flyby(map_caption,palette,now);
